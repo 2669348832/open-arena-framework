@@ -69,7 +69,7 @@ game/       Godot project: grey-box combat spike (in progress)
 docs/       architecture, roadmap, schema, decisions
 ```
 
-The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 grey-box combat spike. Both official prototypes are playable, and the current build includes basic hit feedback. The remaining skill slots are next.
+The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 grey-box combat spike. Both official prototypes are playable, and the current build includes basic hit feedback. The current focus has moved to character modeling (Blender); skill modules for the grey-box prototypes are paused until skeletal models are ready.
 
 ## Contributing
 

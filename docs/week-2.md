@@ -32,7 +32,7 @@ The automated loopback test already produced a complete match (2-0; the winning 
 
 ## Deliberately deferred
 
-- Guard and remaining skills.
+- Guard and remaining skills (paused; current focus is character modeling for the skeletal versions).
 - Weapon trails and character-specific hit animations.
 - Client prediction and rollback.
 - Arena collision, final art, and music.

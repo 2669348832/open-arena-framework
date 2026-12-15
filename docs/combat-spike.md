@@ -236,4 +236,4 @@ The user reported the 0.9 build played fine; the posture-rule and dodge-distance
 
 ## Next step
 
-Run a two-machine LAN test and a manual local playtest with protocol `10` (game `0.11.0`), check the new orb posture rule and dodge distances, then continue with the remaining skill slots.
+Current focus has moved to character modeling (Blender). The two-machine LAN test, final balancing, and remaining skill slots for the grey-box prototypes are deferred until the skeletal character models are ready.
