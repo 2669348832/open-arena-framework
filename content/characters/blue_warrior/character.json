@@ -1,0 +1,190 @@
+{
+  "schema_version": "0.1.0",
+  "id": "blue_warrior",
+  "version": "0.2.0",
+  "display_name": "Blue Warrior",
+  "description": "Blue sword warrior. Three-hit ground sword combo plus an aerial spin slash when tucked in the air. Damage and timing values are provisional.",
+  "status": "prototype",
+  "tags": ["prototype", "melee", "sword", "warrior"],
+  "rig": "humanoid_a",
+  "visuals": {
+    "model": null,
+    "materials": null,
+    "animation_set": null
+  },
+  "stats": {
+    "max_health": 100,
+    "height": 1.8,
+    "move_speed": 5.5,
+    "max_stamina": 100,
+    "stamina_regen": 20.0
+  },
+  "budget": {
+    "total": 100
+  },
+  "modules": {
+    "attack": [
+      {
+        "id": "warrior_sword",
+        "kind": "blade_combo",
+        "cost": 60,
+        "hitbox": "sword_arc",
+        "params": {
+          "weapon": {
+            "shape": "box",
+            "length": 0.7,
+            "width": 0.14,
+            "thickness": 0.06,
+            "color": [0.80, 0.83, 0.88],
+            "metallic": 0.55,
+            "roughness": 0.35,
+            "grip": "right",
+            "idle": {
+              "azimuth_degrees": 70.0,
+              "elevation_degrees": -35.0
+            },
+            "attack_grip_radius": 0.42
+          },
+          "combo_window": 0.5,
+          "sheathe_duration": 0.15,
+          "stages": [
+            {
+              "startup": 0.06,
+              "active": 0.16,
+              "damage": 10,
+              "range": 2.0,
+              "hit_arc_degrees": 120,
+              "start": {
+                "azimuth_degrees": 60.0,
+                "elevation_degrees": -35.0
+              },
+              "end": {
+                "azimuth_degrees": -60.0,
+                "elevation_degrees": 35.0
+              }
+            },
+            {
+              "startup": 0.06,
+              "active": 0.16,
+              "damage": 10,
+              "range": 2.0,
+              "hit_arc_degrees": 120,
+              "start": {
+                "azimuth_degrees": 60.0,
+                "elevation_degrees": 35.0
+              },
+              "end": {
+                "azimuth_degrees": -60.0,
+                "elevation_degrees": -35.0
+              }
+            },
+            {
+              "startup": 0.07,
+              "active": 0.20,
+              "damage": 16,
+              "range": 2.05,
+              "hit_arc_degrees": 100,
+              "start": {
+                "azimuth_degrees": 0.0,
+                "elevation_degrees": -30.0
+              },
+              "end": {
+                "azimuth_degrees": 0.0,
+                "elevation_degrees": 70.0
+              }
+            }
+          ],
+          "aerial": {
+            "startup": 0.06,
+            "active": 0.36,
+            "recovery": 0.16,
+            "requires_tuck": true,
+            "damage": 14,
+            "range": 2.1,
+            "hit_arc_degrees": 360,
+            "start": {
+              "azimuth_degrees": 0.0,
+              "elevation_degrees": 10.0
+            },
+            "spin_degrees": 360.0
+          }
+        }
+      }
+    ],
+    "defense": [
+      {
+        "id": "guard",
+        "kind": "guard",
+        "cost": 15,
+        "params": {
+          "damage_multiplier": 0.25,
+          "stamina_cost": 20
+        }
+      }
+    ],
+    "passive": [
+      {
+        "id": "light_step",
+        "kind": "movement_modifier",
+        "cost": 5,
+        "params": {
+          "move_speed_multiplier": 1.05
+        }
+      }
+    ]
+  },
+  "skills": [
+    {
+      "id": "warrior_sword",
+      "slot": 1,
+      "module": "warrior_sword",
+      "cooldown": 0.0
+    },
+    {
+      "id": "guard",
+      "slot": 3,
+      "module": "guard",
+      "cooldown": 0.0
+    }
+  ],
+  "hitboxes": {
+    "sword_arc": {
+      "shape": "box",
+      "bone": "Hand.R",
+      "size": [1.2, 0.5, 2.2],
+      "offset": [0.0, 0.0, 1.0]
+    }
+  },
+  "hurtboxes": {
+    "head": {
+      "shape": "sphere",
+      "bone": "Head",
+      "radius": 0.18
+    },
+    "torso": {
+      "shape": "capsule",
+      "bone": "Chest",
+      "radius": 0.26,
+      "height": 0.8
+    },
+    "legs": {
+      "shape": "capsule",
+      "bone": "Hips",
+      "radius": 0.24,
+      "height": 0.9
+    }
+  },
+  "vfx": {
+    "warrior_sword": null,
+    "guard": null
+  },
+  "sfx": {
+    "warrior_sword": null,
+    "guard": null
+  },
+  "license": {
+    "content_license": "CC-BY-SA-4.0",
+    "author": "Open Arena Framework contributors",
+    "source": "Original blue warrior character data for Open Arena Framework"
+  }
+}
