@@ -20,7 +20,7 @@ Controls:
 - Mouse — third-person camera
 - Left mouse button — basic attack
 - `SPACE` — jump
-- `SHIFT` — crouch
+- `SHIFT` — toggle crouch on the ground; toggle leg tuck while airborne
 - `R` — rematch after a match ends
 - `ESC` — release / recapture the mouse
 

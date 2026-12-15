@@ -48,8 +48,8 @@ Move with `WASD` in each window. The host owns movement; the client's character 
 
 ## Version check
 
-- Protocol version: `4`
-- Game version: read from `application/config/version` in `project.godot` (`0.4.0` for the tuck/crouch bounds revision)
+- Protocol version: `5`
+- Game version: read from `application/config/version` in `project.godot` (`0.5.0` for the toggle stance revision)
 
 On mismatch, the host sends a rejection reason and does not spawn the client. A mismatch can be tested with:
 

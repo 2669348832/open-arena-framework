@@ -43,8 +43,9 @@ var target_rotations: Dictionary = {}
 var remote_move: Vector2 = Vector2.ZERO
 var remote_yaw: float = 0.0
 var remote_jump_pressed: bool = false
-var remote_crouch_held: bool = false
+var remote_stance_toggle_pressed: bool = false
 var jump_pressed: bool = false
+var stance_toggle_pressed: bool = false
 var snapshot_accumulator: float = 0.0
 var player_root: Node3D
 var camera: Camera3D
@@ -86,6 +87,8 @@ var auto_rematch_sent: bool = false
 var auto_duel_attack_accum: float = 0.0
 var test_jump: bool = false
 var test_crouch: bool = false
+var test_tuck: bool = false
+var test_tuck_cancel: bool = false
 var net_log: bool = false
 var elapsed: float = 0.0
 var log_accumulator: float = 0.0
@@ -145,6 +148,10 @@ func _parse_command_line() -> void:
 			test_jump = true
 		elif arg == "--test-crouch":
 			test_crouch = true
+		elif arg == "--test-tuck":
+			test_tuck = true
+		elif arg == "--test-tuck-cancel":
+			test_tuck_cancel = true
 		elif arg == "--net-log":
 			net_log = true
 
@@ -298,7 +305,7 @@ func _setup_ui() -> void:
 	content.add_child(status_label)
 
 	var help_label := Label.new()
-	help_label.text = "WASD moves. Mouse looks. LMB attacks. SPACE jumps (half character height). SHIFT crouches. R rematches. ESC releases the mouse."
+	help_label.text = "WASD moves. Mouse looks. LMB attacks. SPACE jumps (half height). SHIFT toggles crouch on ground and leg tuck in air. R rematches. ESC releases the mouse."
 	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_label.add_theme_font_size_override("font_size", 11)
 	help_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.86))
@@ -381,6 +388,7 @@ func _connect_network_signals() -> void:
 	network.status_changed.connect(_set_status)
 	network.remote_input_received.connect(_on_remote_input_received)
 	network.remote_jump_received.connect(_on_remote_jump_received)
+	network.remote_stance_toggle_received.connect(_on_remote_stance_toggle_received)
 	network.remote_attack_received.connect(_on_remote_attack_received)
 	network.remote_rematch_received.connect(_on_remote_rematch_received)
 	network.remote_state_received.connect(_on_remote_state_received)
@@ -435,6 +443,8 @@ func _on_hosting_started(host_id: int) -> void:
 	camera_pitch = CAMERA_PITCH_DEFAULT
 	if test_jump:
 		jump_pressed = true
+	if test_crouch:
+		stance_toggle_pressed = true
 	_set_mouse_captured(true)
 	_set_status("Hosting on port %d. Waiting for client..." % _get_port())
 	get_viewport().gui_release_focus()
@@ -450,10 +460,19 @@ func _on_client_ready(assigned_id: int) -> void:
 	match_panel.visible = true
 	camera_yaw = 0.0
 	camera_pitch = CAMERA_PITCH_DEFAULT
-	if test_jump:
+	if test_tuck_cancel:
 		network.submit_jump()
+		get_tree().create_timer(0.15).timeout.connect(_on_test_stance_toggle)
+		get_tree().create_timer(0.30).timeout.connect(_on_test_stance_toggle)
+	elif test_tuck:
+		network.submit_jump()
+		get_tree().create_timer(0.15).timeout.connect(_on_test_stance_toggle)
+	elif test_jump:
+		network.submit_jump()
+	elif test_crouch:
+		network.submit_stance_toggle()
 	_set_mouse_captured(true)
-	_set_status("Connected as client. WASD move, LMB attack, SPACE jump, SHIFT crouch.")
+	_set_status("Connected as client. WASD move, LMB attack, SPACE jump, SHIFT crouch/tuck.")
 	get_viewport().gui_release_focus()
 	_update_match_ui()
 	_update_controls()
@@ -478,7 +497,7 @@ func _on_peer_left(peer_id: int) -> void:
 	remote_move = Vector2.ZERO
 	remote_yaw = 0.0
 	remote_jump_pressed = false
-	remote_crouch_held = false
+	remote_stance_toggle_pressed = false
 	_host_start_match()
 	_set_status("Client left. Waiting for another client...")
 	_update_match_ui()
@@ -515,11 +534,21 @@ func _on_remote_input_received(input: Dictionary) -> void:
 	if move_value is Vector2:
 		remote_move = (move_value as Vector2).limit_length(1.0)
 	remote_yaw = wrapf(float(input.get("yaw", 0.0)), -PI, PI)
-	remote_crouch_held = bool(input.get("crouch", false))
 
 
 func _on_remote_jump_received() -> void:
 	remote_jump_pressed = true
+
+
+func _on_remote_stance_toggle_received() -> void:
+	remote_stance_toggle_pressed = true
+
+
+func _on_test_stance_toggle() -> void:
+	if role == "client":
+		network.submit_stance_toggle()
+	elif role == "host":
+		stance_toggle_pressed = true
 
 
 func _on_remote_attack_received() -> void:
@@ -555,9 +584,15 @@ func _on_remote_state_received(snapshot: Dictionary) -> void:
 			state.score = int(info.get("score", 0))
 			state.attack.phase = "active" if bool(info.get("attacking", false)) else "idle"
 			var crouching := bool(info.get("crouching", false))
+			var tucking := bool(info.get("tucking", false))
 			var airborne := bool(info.get("airborne", false))
-			if bool(state.crouching) != crouching or bool(state.on_ground) != (not airborne):
+			if (
+				bool(state.crouching) != crouching
+				or bool(state.tucking) != tucking
+				or bool(state.on_ground) != (not airborne)
+			):
 				state.crouching = crouching
+				state.tucking = tucking
 				state.on_ground = not airborne
 				_update_player_visual(peer_id)
 
@@ -589,7 +624,9 @@ func _reset_match_fields() -> void:
 	remote_move = Vector2.ZERO
 	remote_yaw = 0.0
 	remote_jump_pressed = false
-	remote_crouch_held = false
+	remote_stance_toggle_pressed = false
+	jump_pressed = false
+	stance_toggle_pressed = false
 	snapshot_accumulator = 0.0
 	auto_duel_attack_accum = 0.0
 
@@ -619,7 +656,9 @@ func _host_reset_match_fields() -> void:
 	remote_move = Vector2.ZERO
 	remote_yaw = 0.0
 	remote_jump_pressed = false
-	remote_crouch_held = false
+	remote_stance_toggle_pressed = false
+	jump_pressed = false
+	stance_toggle_pressed = false
 	snapshot_accumulator = 0.0
 	auto_duel_attack_accum = 0.0
 	if not player_states.is_empty():
@@ -635,6 +674,7 @@ func _host_reset_round_state() -> void:
 		state.health = state.max_health
 		state.attack = _make_attack_state(state.character)
 		state.crouching = false
+		state.tucking = false
 		state.current_height = state.standing_height
 		state.vertical_velocity = 0.0
 		state.on_ground = true
@@ -744,6 +784,7 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"body_bottom": 0.0,
 		"body_top": standing_height,
 		"crouching": false,
+		"tucking": false,
 		"vertical_velocity": 0.0,
 		"on_ground": true,
 		"score": 0,
@@ -761,18 +802,23 @@ func _update_player_visual(peer_id: int) -> void:
 	var standing_height := float(state.standing_height)
 	var airborne := not bool(state.on_ground)
 	if airborne:
-		# Jumping only tucks the legs: the lower bound moves up by 1/3 of height.
-		# The upper bound stays at standing height; crouching is not allowed here.
 		state.crouching = false
-		state.body_bottom = standing_height / 3.0
-		state.body_top = standing_height
-	elif bool(state.crouching):
-		# Crouching moves the upper bound down by 1/2 of height; feet stay grounded.
-		state.body_bottom = 0.0
-		state.body_top = standing_height * 0.5
+		if bool(state.tucking):
+			# Air tuck is a Shift toggle while airborne: lower bound up by 1/3.
+			state.body_bottom = standing_height / 3.0
+			state.body_top = standing_height
+		else:
+			state.body_bottom = 0.0
+			state.body_top = standing_height
 	else:
-		state.body_bottom = 0.0
-		state.body_top = standing_height
+		state.tucking = false
+		if bool(state.crouching):
+			# Grounded crouch: upper bound down by 1/2.
+			state.body_bottom = 0.0
+			state.body_top = standing_height * 0.5
+		else:
+			state.body_bottom = 0.0
+			state.body_top = standing_height
 
 	var height := float(state.body_top) - float(state.body_bottom)
 	state.current_height = height
@@ -859,10 +905,6 @@ func _get_local_yaw() -> float:
 	return camera_yaw
 
 
-func _is_crouch_held() -> bool:
-	return test_crouch or Input.is_physical_key_pressed(KEY_SHIFT)
-
-
 func _get_opponent_id() -> int:
 	if role == "host":
 		return remote_peer_id
@@ -883,7 +925,7 @@ func _host_apply_input(
 	movement: Vector2,
 	yaw: float,
 	jump_requested: bool,
-	crouch_held: bool,
+	stance_toggle_requested: bool,
 	delta: float
 ) -> void:
 	if not players.has(peer_id) or not player_states.has(peer_id):
@@ -895,6 +937,7 @@ func _host_apply_input(
 
 	var was_airborne := not bool(state.on_ground)
 	var was_crouching := bool(state.crouching)
+	var was_tucking := bool(state.tucking)
 
 	player.rotation.y = yaw
 
@@ -902,14 +945,24 @@ func _host_apply_input(
 		var jump_height := float(state.standing_height) * JUMP_HEIGHT_RATIO
 		state.vertical_velocity = sqrt(2.0 * GRAVITY * jump_height)
 		state.on_ground = false
+		state.crouching = false
+		state.tucking = false
 		if net_log:
 			print("MATCH jump peer=%d height=%.2f" % [peer_id, jump_height])
 
-	# Crouching is only allowed while grounded. Jumping only tucks the legs.
-	if bool(state.on_ground):
-		state.crouching = crouch_held
-	else:
-		state.crouching = false
+	# Shift is a toggle. On the ground it toggles crouch; in the air it toggles
+	# the leg tuck. It is never a crouch while airborne.
+	if stance_toggle_requested:
+		if bool(state.on_ground):
+			state.crouching = not bool(state.crouching)
+			state.tucking = false
+		else:
+			state.tucking = not bool(state.tucking)
+			state.crouching = false
+		if net_log:
+			print("MATCH stance peer=%d grounded=%s crouch=%s tuck=%s" % [
+				peer_id, str(state.on_ground), str(state.crouching), str(state.tucking)
+			])
 
 	if not bool(state.on_ground):
 		state.vertical_velocity = float(state.vertical_velocity) - GRAVITY * delta
@@ -918,15 +971,27 @@ func _host_apply_input(
 			player.position.y = GROUND_Y
 			state.vertical_velocity = 0.0
 			state.on_ground = true
-			state.crouching = crouch_held
+			# Tucking through landing becomes crouch; otherwise stand.
+			if bool(state.tucking):
+				state.crouching = true
+			else:
+				state.crouching = false
+			state.tucking = false
 	else:
 		player.position.y = GROUND_Y
+		state.tucking = false
 
-	if was_airborne != (not bool(state.on_ground)) or was_crouching != bool(state.crouching):
+	if (
+		was_airborne != (not bool(state.on_ground))
+		or was_crouching != bool(state.crouching)
+		or was_tucking != bool(state.tucking)
+	):
 		_update_player_visual(peer_id)
 
 	var move := movement.limit_length(1.0)
 	var speed := float(state.get("move_speed", DEFAULT_MOVE_SPEED))
+	if bool(state.crouching) and bool(state.on_ground):
+		speed *= 2.0 / 3.0
 	player.position.x = clampf(
 		player.position.x + move.x * speed * delta,
 		-ARENA_HALF_EXTENT,
@@ -1162,6 +1227,7 @@ func _broadcast_snapshot() -> void:
 			"max_health": state.max_health,
 			"score": state.score,
 			"crouching": state.crouching,
+			"tucking": state.tucking,
 			"airborne": not bool(state.on_ground),
 			"attacking": state.attack.phase != "idle"
 		}
@@ -1206,6 +1272,11 @@ func _input(event: InputEvent) -> void:
 			jump_pressed = true
 		elif role == "client":
 			network.submit_jump()
+	elif key == KEY_SHIFT:
+		if role == "host":
+			stance_toggle_pressed = true
+		elif role == "client":
+			network.submit_stance_toggle()
 	elif key == KEY_R:
 		_request_rematch()
 	elif key == KEY_ESCAPE:
@@ -1217,20 +1288,26 @@ func _physics_process(delta: float) -> void:
 		if not round_over and not match_over:
 			var local_jump := jump_pressed
 			jump_pressed = false
+			var local_stance_toggle := stance_toggle_pressed
+			stance_toggle_pressed = false
 			_host_apply_input(
 				local_id, _get_local_world_move(), _get_local_yaw(),
-				local_jump, _is_crouch_held(), delta
+				local_jump, local_stance_toggle, delta
 			)
 			if remote_peer_id != 0:
 				var remote_jump := remote_jump_pressed
 				remote_jump_pressed = false
+				var remote_stance_toggle := remote_stance_toggle_pressed
+				remote_stance_toggle_pressed = false
 				_host_apply_input(
 					remote_peer_id, remote_move, remote_yaw,
-					remote_jump, remote_crouch_held, delta
+					remote_jump, remote_stance_toggle, delta
 				)
 		else:
 			jump_pressed = false
+			stance_toggle_pressed = false
 			remote_jump_pressed = false
+			remote_stance_toggle_pressed = false
 		_host_update_attacks(delta)
 		_host_advance_rounds(delta)
 		snapshot_accumulator += delta
@@ -1240,8 +1317,7 @@ func _physics_process(delta: float) -> void:
 	elif role == "client":
 		network.submit_input({
 			"move": _get_local_world_move(),
-			"yaw": _get_local_yaw(),
-			"crouch": _is_crouch_held()
+			"yaw": _get_local_yaw()
 		})
 
 
@@ -1335,16 +1411,18 @@ func _log_state() -> void:
 		var health_text := "?"
 		var height_text := "?"
 		var bounds_text := "?"
+		var stance_text := "?"
 		if player_states.has(peer_id):
-			health_text = "%.0f" % float(player_states[peer_id].health)
-			height_text = "%.2f" % float(player_states[peer_id].current_height)
-			bounds_text = "%.2f..%.2f" % [
-				float(player_states[peer_id].body_bottom),
-				float(player_states[peer_id].body_top)
+			var state: Dictionary = player_states[peer_id]
+			health_text = "%.0f" % float(state.health)
+			height_text = "%.2f" % float(state.current_height)
+			bounds_text = "%.2f..%.2f" % [float(state.body_bottom), float(state.body_top)]
+			stance_text = "crouch=%s tuck=%s ground=%s" % [
+				str(state.crouching), str(state.tucking), str(state.on_ground)
 			]
-		parts.append("%d(%.2f,%.2f,%.2f)hp=%s h=%s bounds=%s" % [
+		parts.append("%d(%.2f,%.2f,%.2f)hp=%s h=%s bounds=%s %s" % [
 			peer_id, player.position.x, player.position.y, player.position.z,
-			health_text, height_text, bounds_text
+			health_text, height_text, bounds_text, stance_text
 		])
 	print("STATE role=%s local=%d round=%d over=%s match=%s score=[%s] players=%s" % [
 		role, local_id, round_number, str(round_over), str(match_over), _score_text(), ", ".join(parts)

@@ -18,11 +18,12 @@ signal session_failed(reason: String)
 signal status_changed(text: String)
 signal remote_input_received(input: Dictionary)
 signal remote_jump_received()
+signal remote_stance_toggle_received()
 signal remote_attack_received()
 signal remote_rematch_received()
 signal remote_state_received(states: Dictionary)
 
-const PROTOCOL_VERSION := 4
+const PROTOCOL_VERSION := 5
 const DEFAULT_GAME_VERSION := "0.1.0"
 
 var protocol_version: int = PROTOCOL_VERSION
@@ -103,6 +104,12 @@ func submit_jump() -> void:
 	if _role != "client" or _local_id == 0:
 		return
 	_submit_jump.rpc_id(1)
+
+
+func submit_stance_toggle() -> void:
+	if _role != "client" or _local_id == 0:
+		return
+	_submit_stance_toggle.rpc_id(1)
 
 
 func submit_attack() -> void:
@@ -226,6 +233,14 @@ func _submit_jump() -> void:
 		return
 	if multiplayer.get_remote_sender_id() == _client_peer_id:
 		remote_jump_received.emit()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _submit_stance_toggle() -> void:
+	if _role != "host":
+		return
+	if multiplayer.get_remote_sender_id() == _client_peer_id:
+		remote_stance_toggle_received.emit()
 
 
 @rpc("any_peer", "call_remote", "reliable")

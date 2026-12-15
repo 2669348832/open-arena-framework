@@ -1,6 +1,6 @@
 # Grey-box combat spike
 
-Status: implemented with third-person camera, jump, and crouch. Auto-duel, jump, and crouch were tested with two headless processes on loopback. A two-machine LAN combat test is still needed.
+Status: implemented with third-person camera, jump, toggle tuck/crouch, and 2/3 crouch movement speed. Auto-duel, ground crouch, plain jump, air tuck, tuck cancel, landing auto-crouch, and crouch speed were tested with headless processes on loopback. A two-machine LAN combat test is still needed.
 
 ## What works
 
@@ -21,9 +21,12 @@ Status: implemented with third-person camera, jump, and crouch. Auto-duel, jump,
 - Mouse movement rotates the camera yaw/pitch; character facing and attack direction follow camera yaw.
 - `WASD` is camera-relative.
 - `LMB` attacks. `SPACE` jumps (jump height = 1/2 of standing character height; 0.90 for 1.8-tall characters).
-- While jumping, the character only tucks the legs: the lower body bound moves up by 1/3 of standing height (0.60 for a 1.8-tall character), while the upper bound stays at 1.80. Crouching is disabled while airborne.
-- `SHIFT` crouches only while grounded: the upper bound moves down by 1/2 of standing height (0.90 for a 1.8-tall character), while the feet remain at 0.00. If Shift is held on landing, crouch resumes on the next grounded tick.
-- Jump and crouch state are host-authoritative and replicated in snapshots.
+- `SHIFT` is a toggle, not a hold.
+- Grounded `SHIFT`: toggles crouch. Crouch moves the upper bound down by 1/2 of standing height (0.90 for a 1.8-tall character); feet remain at 0.00. Crouched movement speed is 2/3 of standing speed.
+- Airborne `SHIFT`: toggles leg tuck. Tuck moves the lower bound up by 1/3 of standing height (0.60 for a 1.8-tall character); the upper bound stays at 1.80. Press Shift again in the air to cancel tuck.
+- A jump does not automatically tuck. If tuck is still active at landing, it automatically becomes crouch. If tuck was cancelled in the air, landing returns to standing.
+- Jumping from a crouch clears crouch; you are standing in the air unless you press Shift there.
+- Jump, crouch, and tuck state are host-authoritative and replicated in snapshots.
 - `ESC` toggles mouse capture so the player can click **Leave**.
 
 ## Not in this spike
@@ -35,7 +38,7 @@ Status: implemented with third-person camera, jump, and crouch. Auto-duel, jump,
 - Client prediction or rollback.
 - Camera collision/occlusion or wall clipping prevention.
 - Jumping collision with arena obstacles; vertical physics only.
-- Crouch movement speed changes or crouch-specific hurtboxes.
+- Crouch-specific hurtboxes.
 - Physics collision with arena obstacles.
 - Final character models, animations, arena art, or music.
 
@@ -45,7 +48,7 @@ Status: implemented with third-person camera, jump, and crouch. Auto-duel, jump,
 - Mouse — rotate the third-person camera
 - Left mouse button — basic attack
 - `SPACE` — jump (half standing height)
-- `SHIFT` — crouch (half height)
+- `SHIFT` — toggle crouch on the ground; toggle leg tuck while airborne
 - `R` — rematch after a match ends
 - `ESC` — release / recapture the mouse
 
@@ -90,11 +93,13 @@ Two headless processes over loopback:
 - The match ended at `Host 0 - 2 Client`.
 - Client snapshots showed the same health, round, and score transitions as the host.
 - With `--auto-rematch` on the client, the host reset to round 1 and score 0-0 after the match ended.
-- With `--test-crouch` on the client, the host saw the client height change from 1.80 to 0.90 (bounds `0.00..0.90`).
-- With `--test-jump` and `--test-crouch` together, the host logged `jump height=0.90`; the airborne snapshot had height 1.20 and bounds `0.60..1.80`, proving the character tucked the legs instead of crouching. After landing, Shift was still held, and the host saw bounds `0.00..0.90`.
+- `--test-crouch`: host saw the client height change from 1.80 to 0.90 (bounds `0.00..0.90`, crouch true).
+- `--test-jump`: host logged `jump height=0.90`; the airborne snapshot kept standing bounds `0.00..1.80`, proving a normal jump does not auto-tuck.
+- `--test-tuck`: host logged a mid-air stance toggle (`tuck=true`), then saw bounds `0.60..1.80`; after landing it saw bounds `0.00..0.90`, proving landing auto-crouch. A second mid-air toggle with `--test-tuck-cancel` returned bounds to `0.00..1.80` and landing returned to standing.
+- Crouch speed: host logs advanced at about 3.67 units/s for the 5.5-speed Striker, matching 2/3 of standing speed.
 - No script or RPC errors were printed.
 
-Protocol version is `4` for the tuck/crouch bounds revision. Game version is `0.4.0`.
+Protocol version is `5` for the toggle stance revision. Game version is `0.5.0`.
 
 ## Next step
 
