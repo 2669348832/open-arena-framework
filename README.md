@@ -2,7 +2,7 @@
 
 An open-source, data-driven 3D arena framework built with Godot 4. The long-term goal is a community-driven platform where characters, maps, and leagues live in the community, while official infrastructure stays small and transparent.
 
-> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, a procedural sword for the blue host and a staff/orb kit for the red mage, third-person mouse camera, basic attacks, status effects, hit feedback, jump, dodge/stamina, toggle leg-tuck/crouch, health, rounds, and rematch. There is no final art or character editor yet.
+> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, a procedural sword for the blue host and a staff/orb kit for the red mage, third-person mouse camera, basic attacks, air-cast posture-based orbs, status effects, hit feedback, jump, dodge/stamina, toggle leg-tuck/crouch, health, rounds, and rematch. There is no final art or character editor yet.
 >
 > Current controls, test commands, known limitations, and next steps are recorded in [PROJECT_STATE.md](PROJECT_STATE.md).
 
@@ -29,7 +29,7 @@ Characters are data packages, not character-specific code. Schema v0.1 is docume
 Two packages currently live under `content/characters/`, both using the shared humanoid rig in [content/rigs/humanoid_a.json](content/rigs/humanoid_a.json):
 
 - `blue_warrior`: the host's blue sword fighter. Its slot-1 module is a data-driven `blade_combo` with a three-hit ground combo (the first stage lunges 1 m forward) and an airborne spin.
-- `red_mage`: the red client staff mage. Its slot-1 module is a data-driven `staff_cast` that fires a stunning orb and can follow up with a 3 m backward dash.
+- `red_mage`: the red client staff mage. Its slot-1 module is a data-driven `staff_cast` that fires a stunning orb (including while airborne) with posture-based hit rules and can follow up with a 3 m backward dash.
 
 Validate them with:
 
@@ -41,11 +41,11 @@ Neither package has final models or body animation yet. Blue Warrior's sword swi
 
 ## Combat and network spike
 
-The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, third-person mouse camera, jump, right-click dodge with invulnerability and stamina, toggle air leg-tuck / grounded crouch (crouch speed 2/3), health, first-to-two rounds, and rematch. Blue has a three-hit sword combo (the first stage lunges 1 m, the third hit knocks the target up for 0.5 s) and an airborne spin that reflects projectiles. Red fires a stunning orb, high enough to pass over a crouched Blue, and can dash 3 m backward by pressing jump during the post-cast window. Attacks no longer block ordinary movement; Blue can also jump during attacks (Red's cast still uses Space as its backstep input). Both characters have 6 stamina, regenerate 1/s, and spend 3 per dodge (0.5 m / 0.2 s, invincible).
+The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, third-person mouse camera, jump, right-click dodge with invulnerability and stamina, toggle air leg-tuck / grounded crouch (crouch speed 2/3), health, first-to-two rounds, and rematch. Blue has a three-hit sword combo (the first stage lunges 1 m, the third hit knocks the target up for 0.5 s) and an airborne spin that reflects projectiles. Red fires a stunning orb on the ground or in the air with posture-based hit rules, and can dash 3 m backward by pressing jump during the post-cast window. Attacks no longer block ordinary movement; Blue can also jump during attacks (Red's cast still uses Space as its backstep input). Both characters have 6 stamina and regenerate 1/s; a dodge costs 3 and is invincible for 0.2 s (Blue 1.0 m, Red 2.0 m).
 
 The two characters come from CharacterData packages (`blue_warrior` and `red_mage`). Only each character's slot-1 basic attack is wired in so far.
 
-Controls: `WASD` camera-relative movement, mouse look, left mouse button attack, right mouse button dodge in the held WASD direction, `SPACE` jump, `SHIFT` toggle crouch on ground / toggle leg-tuck in air, `R` rematch, `ESC` release mouse. Blue chains three ground sword stages with LMB and uses LMB while tucked in mid-air for the spin slash. Red fires with LMB; `SPACE` during startup/active/hold of a cast is the backstep input, and after the cast returns to idle it jumps normally. Attacks no longer block movement; Blue can jump during attacks.
+Controls: `WASD` camera-relative movement, mouse look, left mouse button attack, right mouse button dodge in the held WASD direction (Blue 1.0 m / Red 2.0 m), `SPACE` jump, `SHIFT` toggle crouch on ground / toggle leg-tuck in air, `R` rematch, `ESC` release mouse. Blue chains three ground sword stages with LMB and uses LMB while tucked in mid-air for the spin slash. Red fires with LMB, on the ground or in the air; the orb's hit table depends on the caster's launch posture and the target's posture at impact (crouched targets only take crouch-cast orbs; tucked-air targets only take air-cast orbs). `SPACE` during startup/active/hold of a cast is the backstep input, and after the cast returns to idle it jumps normally. Attacks no longer block movement; Blue can jump during attacks.
 
 See [docs/combat-spike.md](docs/combat-spike.md) and [docs/network-spike.md](docs/network-spike.md) for controls, tests, and limitations.
 

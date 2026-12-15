@@ -1,6 +1,6 @@
 # Blue Warrior sword prototype
 
-Status: implemented on 2026-12-16 in game version `0.10.0` (protocol `10`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package. Package version: `0.4.0`.
+Status: implemented on 2026-12-16 in game version `0.11.0` (protocol `10`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package. Package version: `0.5.0`.
 
 ## Moveset
 
@@ -48,7 +48,7 @@ Each stage/action can hit once per opponent. Hit detection is the host-authorita
 
 The package is [content/characters/blue_warrior/character.json](../content/characters/blue_warrior/character.json). Slot 1 points at module `warrior_sword` with `"kind": "blade_combo"`.
 
-Relevant `stats`: `max_health` 100, `height` 1.8, `move_speed` 5.5, `jump_height` 1.5, `max_stamina` 6, `stamina_regen` 1.0. Dodge distance, duration, and stamina cost are global mechanics, not per-character fields.
+Relevant `stats`: `max_health` 100, `height` 1.8, `move_speed` 5.5, `jump_height` 1.5, `max_stamina` 6, `stamina_regen` 1.0, `dodge_distance` 1.0. Dodge duration, invulnerability, and stamina cost are global mechanics.
 
 The combat code reads these free-form `params` keys:
 
@@ -72,7 +72,7 @@ The validator checks the package envelope, not the free-form blade parameters.
 
 ## Network behavior
 
-Snapshots include an `attack_anim` object for each player: `action`, `stage`, `phase`, `elapsed`, and `duration`. The client knows the module kind from its local character data and plays the blade animation locally from that state, so phase changes are not tied to the 20 Hz packet rate for smoothness. Snapshots also carry per-player `stamina`, `stun_timer` / `knockup_timer` values, and the active projectile list. Dodge requests travel over a reliable RPC with the held direction. The current handshake protocol is `10` (game `0.10.0`); hit feedback adds no fields of its own, and clients infer damage from health decreases in consecutive snapshots. The current snapshot layout dates from protocol `7`, with stamina added in protocol `10`.
+Snapshots include an `attack_anim` object for each player: `action`, `stage`, `phase`, `elapsed`, and `duration`. The client knows the module kind from its local character data and plays the blade animation locally from that state, so phase changes are not tied to the 20 Hz packet rate for smoothness. Snapshots also carry per-player `stamina`, `stun_timer` / `knockup_timer` values, and the active projectile list. Dodge requests travel over a reliable RPC with the held direction. The current handshake protocol is `10` (game `0.11.0`); hit feedback adds no fields of its own, and clients infer damage from health decreases in consecutive snapshots. The current snapshot layout dates from protocol `7`, with stamina added in protocol `10`.
 
 ## Test scenarios
 
@@ -97,8 +97,10 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=4.5
 | `--test-blue=move-attack` | Hold movement input during the hold; movement delta is non-zero while the attack continues. |
 | `--test-blue=knockup` | Blue moves into range, lands the three-hit combo on the mage, and injects remote attack/jump/stance inputs during the knock-up to show they are ignored. |
 | `--test-blue=spin-range` | Move into range, jump, tuck, and spin. A standing client takes 14; a client run with `--test-crouch` avoids the spin. |
-| `--test-blue=crouch-orb` | Crouch and wait; pair with client `--test-red=orb` to verify the 1.2 m orb passes over. |
-| `--test-blue=dodge` | Two host dodges plus a blocked third; logs movement, stamina, and regeneration. |
+| `--test-blue=crouch-orb` | Crouch and wait; pair with client `--test-red=orb` to verify a standing-cast orb misses a crouched target. |
+| `--test-blue=jump-orb` | Jump and wait airborne untucked; pair with `--test-red=orb` / `orb-air` for target-posture tests. |
+| `--test-blue=tuck-orb` | Jump and tuck, then wait; pair with `--test-red=orb` / `orb-air`. |
+| `--test-blue=dodge` | Two host dodges plus a blocked third; Blue's distance is 1.0 m; logs movement, stamina, and regeneration. |
 | `--test-blue=dodge-orb` | Dodge through a client orb; pair with `--test-red=orb` and check health stays 100. |
 | `--test-blue=reflect` | Blue jumps, tucks, and spins while a paired client fires an orb. Run the client with `--test-red=reflect-shot`. |
 
@@ -111,5 +113,5 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=4.5
 - No vertical sword-mesh trace; melee uses a flat sector plus vertical body-overlap. The air spin can therefore pass over a crouched target. Statuses show a countdown label above the target and the control lock; there is no further status HUD or unique status VFX yet.
 - Knock-up and stun are full control locks (including movement and facing), matching "stop the current action and disable all modules".
 - There is no player-vs-player collision; the 1 m first-stage lunge can overlap or pass through the opponent.
-- Dodge/stamina are global mechanics; there is no dedicated dodge animation or invulnerability VFX yet. Stamina bars are in the HUD.
+- Dodge distance is the per-character `stats.dodge_distance` (Blue 1.0 m); duration, invulnerability, and stamina cost are globals. There is no dedicated dodge animation or invulnerability VFX yet. Stamina bars are in the HUD.
 - Two-machine LAN testing with protocol `10` is still pending.

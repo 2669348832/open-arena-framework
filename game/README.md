@@ -19,10 +19,10 @@ Controls:
 - `WASD` — camera-relative movement
 - Mouse — third-person camera
 - Left mouse button — basic attack
-- Right mouse button — dodge in the held WASD direction (0.5 m, 0.2 s invincible, 3 stamina)
+- Right mouse button — dodge in the held WASD direction (Blue 1.0 m / Red 2.0 m, 0.2 s invincible, 3 stamina)
 - `SPACE` — jump
 - `SHIFT` — toggle crouch on the ground; toggle leg tuck while airborne
 - `R` — rematch after a match ends
 - `ESC` — release / recapture the mouse
 
-The host is authoritative for movement, jump, crouch, attacks, dodge, stamina, hit detection, health, and rounds. See [docs/combat-spike.md](../docs/combat-spike.md) for test instructions and limitations.
+Red may cast while airborne; the orb hit rule depends on the caster's launch posture and the target's posture at contact (see the combat doc). The host is authoritative for movement, jump, crouch, attacks, air casts, dodge, stamina, hit detection, health, and rounds. See [docs/combat-spike.md](../docs/combat-spike.md) for test instructions and limitations.
