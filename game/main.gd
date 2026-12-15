@@ -16,7 +16,7 @@ const DEFAULT_MOVE_SPEED := 5.5
 const DEFAULT_HEIGHT := 1.8
 const DEFAULT_MAX_STAMINA := 6.0
 const DEFAULT_STAMINA_REGEN := 1.0
-const DODGE_DISTANCE := 0.5
+const DEFAULT_DODGE_DISTANCE := 0.5
 const DODGE_DURATION := 0.2
 const DODGE_STAMINA_COST := 3.0
 const GRAVITY := 20.0
@@ -428,7 +428,7 @@ func _setup_ui() -> void:
 	content.add_child(status_label)
 
 	var help_label := Label.new()
-	help_label.text = "WASD move. Mouse look. LMB attack. RMB dodge in the held WASD direction (0.5m, 0.2s invincible, costs 3 stamina; max 6, +1/s; interrupts the current attack). SPACE jump. SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue sword: LMB chains three ground slashes (first slash lunges 1m); LMB while tucked in the air spins and reflects projectiles. Normal ground attacks are blocked while airborne. Attacks no longer stop ordinary movement; Blue can jump during attacks.\nRed mage: LMB raises the staff and fires an orb; SPACE during the 0.5s post-cast window dashes back 3m (the cast still owns SPACE as its dash input)."
+	help_label.text = "WASD move. Mouse look. LMB attack. RMB dodge in the held WASD direction (Blue 1.0m / Red 2.0m, 0.2s invincible, costs 3 stamina; max 6, +1/s; interrupts the current attack). SPACE jump. SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue sword: LMB chains three ground slashes (first slash lunges 1m); LMB while tucked in the air spins and reflects projectiles. Blue normal ground attacks are blocked while airborne. Attacks no longer stop ordinary movement; Blue can jump during attacks.\nRed mage: LMB fires an orb (also while airborne; the mage's own leg tuck is ignored by the hit rule). Posture rule at launch/hit: crouch-cast hits crouched, standing, air-untucked; stand-cast hits standing, air-untucked; air-cast hits standing, air any tuck. SPACE during the 0.5s post-cast window dashes back 3m (the cast still owns SPACE as its dash input)."
 	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_label.add_theme_font_size_override("font_size", 11)
 	help_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.86))
@@ -1094,6 +1094,7 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"stamina": CharacterData.get_max_stamina(character),
 		"stamina_regen": CharacterData.get_stamina_regen(character),
 		"jump_height": CharacterData.get_jump_height(character),
+		"dodge_distance": CharacterData.get_dodge_distance(character),
 		"standing_height": standing_height,
 		"current_height": standing_height,
 		"body_bottom": 0.0,
@@ -1760,6 +1761,8 @@ func _host_spawn_staff_projectile(peer_id: int, attack: Dictionary) -> void:
 	if projectile_config.is_empty():
 		return
 	var player: Node3D = players[peer_id]
+	var state: Dictionary = player_states[peer_id]
+	var caster_stance := _orb_caster_stance(state)
 	var cast := _staff_cast_config(attack)
 	var local_origin := _staff_weapon_local_position(attack)
 	var origin_height := local_origin.y + float(cast.get("raise", 0.0))
@@ -1785,14 +1788,22 @@ func _host_spawn_staff_projectile(peer_id: int, attack: Dictionary) -> void:
 		"lifetime": lifetime,
 		"damage": float(projectile_config.get("damage", 0.0)),
 		"on_hit": on_hit.duplicate(true),
+		"caster_stance": caster_stance,
 		"color": _projectile_color(
 			projectile_config.get("color", null),
 			Color(1.0, 0.35, 0.12)
 		),
 		"emission_energy": maxf(float(projectile_config.get("emission_energy", 0.0)), 0.0)
 	}
-	_projectile_log("spawn id=%d owner=%d height=%.2f speed=%.1f" % [
-		projectile_id, peer_id, origin_height, speed
+	_projectile_log("spawn id=%d owner=%d height=%.2f world_height=%.2f speed=%.1f caster=%s caster_crouch=%s caster_tuck=%s" % [
+		projectile_id,
+		peer_id,
+		origin_height,
+		origin.y,
+		speed,
+		caster_stance,
+		str(bool(state.get("crouching", false))),
+		str(bool(state.get("tucking", false)))
 	])
 
 
@@ -1888,22 +1899,55 @@ func _projectile_hits_player(projectile: Dictionary, target_id: int) -> bool:
 	if float(state.get("health", 0.0)) <= 0.0:
 		return false
 	var target: Node3D = players[target_id]
-	var body_bottom := float(state.get("body_bottom", 0.0))
-	var body_top := float(state.get("body_top", float(state.get("standing_height", DEFAULT_HEIGHT))))
-	var segment_bottom := body_bottom + BODY_RADIUS
-	var segment_top := body_top - BODY_RADIUS
-	if segment_top < segment_bottom:
-		segment_bottom = (body_bottom + body_top) * 0.5
-		segment_top = segment_bottom
-	var world_bottom := float(target.position.y) + segment_bottom
-	var world_top := float(target.position.y) + segment_top
 	var projectile_position: Vector3 = projectile.get("position", Vector3.ZERO)
-	var closest := Vector3(
-		target.position.x,
-		clampf(projectile_position.y, world_bottom, world_top),
-		target.position.z
+	var horizontal_separation := Vector2(
+		projectile_position.x - target.position.x,
+		projectile_position.z - target.position.z
 	)
-	return projectile_position.distance_to(closest) <= BODY_RADIUS + float(projectile.get("radius", 0.0))
+	if horizontal_separation.length() > BODY_RADIUS + float(projectile.get("radius", 0.0)):
+		return false
+
+	var caster_stance := str(projectile.get("caster_stance", "standing"))
+	var target_stance := _orb_target_stance(state)
+	var allowed := _orb_stance_allows_hit(caster_stance, target_stance)
+	if not bool(projectile.get("stance_contact_logged", false)):
+		projectile["stance_contact_logged"] = true
+		if net_log:
+			_projectile_log("contact id=%d target=%d caster=%s target_stance=%s allowed=%s" % [
+				int(projectile.get("id", 0)),
+				target_id,
+				caster_stance,
+				target_stance,
+				str(allowed)
+			])
+	return allowed
+
+
+func _orb_caster_stance(state: Dictionary) -> String:
+	if not bool(state.get("on_ground", false)):
+		return "airborne"
+	if bool(state.get("crouching", false)):
+		return "crouched"
+	return "standing"
+
+
+func _orb_target_stance(state: Dictionary) -> String:
+	if not bool(state.get("on_ground", false)):
+		return "air_tucked" if bool(state.get("tucking", false)) else "air_untucked"
+	if bool(state.get("crouching", false)):
+		return "crouched"
+	return "standing"
+
+
+func _orb_stance_allows_hit(caster_stance: String, target_stance: String) -> bool:
+	match caster_stance:
+		"crouched":
+			return target_stance in ["crouched", "standing", "air_untucked"]
+		"standing":
+			return target_stance in ["standing", "air_untucked"]
+		"airborne":
+			return target_stance in ["standing", "air_untucked", "air_tucked"]
+	return false
 
 
 func _host_apply_projectile_hit(projectile: Dictionary, target_id: int) -> void:
@@ -2316,7 +2360,8 @@ func _host_try_start_dodge(
 
 	var player: Node3D = players[peer_id]
 	var start := player.position
-	var end := start + Vector3(dodge_direction.x, 0.0, dodge_direction.y) * DODGE_DISTANCE
+	var dodge_distance := float(state.get("dodge_distance", DEFAULT_DODGE_DISTANCE))
+	var end := start + Vector3(dodge_direction.x, 0.0, dodge_direction.y) * dodge_distance
 	end.x = clampf(end.x, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
 	end.z = clampf(end.z, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
 	end.y = start.y
@@ -2329,7 +2374,7 @@ func _host_try_start_dodge(
 	state.dodge_end = end
 	if net_log:
 		print("MATCH dodge t=%.3f peer=%d distance=%.2f duration=%.2f stamina=%.2f dir=(%.2f,%.2f)" % [
-			Time.get_ticks_msec() / 1000.0, peer_id, DODGE_DISTANCE, DODGE_DURATION,
+			Time.get_ticks_msec() / 1000.0, peer_id, dodge_distance, DODGE_DURATION,
 			float(state.stamina), dodge_direction.x, dodge_direction.y
 		])
 	return true
@@ -2478,9 +2523,6 @@ func _host_staff_handle_attack_request(
 	if str(attack.get("phase", "idle")) != "idle":
 		return
 	if float(attack.get("cooldown", 0.0)) > 0.0:
-		return
-	if not bool(state.get("on_ground", false)):
-		_staff_log("peer=%d ignored: cast is blocked while airborne" % peer_id)
 		return
 	attack.cooldown = float(attack.get("cooldown_duration", 0.0))
 	_host_staff_begin_cast(peer_id)
@@ -3633,6 +3675,14 @@ func _run_blue_test(scenario: String) -> void:
 		"crouch-orb":
 			stance_toggle_pressed = true
 			await get_tree().create_timer(1.20).timeout
+		"jump-orb":
+			jump_pressed = true
+			await get_tree().create_timer(1.20).timeout
+		"tuck-orb":
+			jump_pressed = true
+			await get_tree().create_timer(0.12).timeout
+			stance_toggle_pressed = true
+			await get_tree().create_timer(1.08).timeout
 		"dodge":
 			has_test_input = true
 			test_input = Vector2(0.0, 1.0)
@@ -3743,6 +3793,11 @@ func _run_red_test(scenario: String) -> void:
 			await get_tree().create_timer(0.35).timeout
 			network.submit_attack()
 			await get_tree().create_timer(1.0).timeout
+		"orb-air":
+			camera_yaw = PI / 2.0
+			await get_tree().create_timer(0.15).timeout
+			network.submit_attack()
+			await get_tree().create_timer(0.90).timeout
 		"dash":
 			await get_tree().create_timer(0.35).timeout
 			network.submit_attack()
@@ -3762,6 +3817,7 @@ func _run_red_test(scenario: String) -> void:
 			network.submit_jump()
 			await get_tree().create_timer(0.80).timeout
 		"air-cast":
+			camera_yaw = PI / 2.0
 			await get_tree().create_timer(0.35).timeout
 			network.submit_jump()
 			await get_tree().create_timer(0.10).timeout

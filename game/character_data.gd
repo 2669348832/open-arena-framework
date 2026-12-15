@@ -50,6 +50,11 @@ static func get_jump_height(character: Dictionary) -> float:
 	return jump_height if jump_height > 0.0 else height * 0.5
 
 
+static func get_dodge_distance(character: Dictionary) -> float:
+	var stats: Dictionary = character.get("stats", {})
+	return maxf(float(stats.get("dodge_distance", 0.5)), 0.0)
+
+
 static func get_basic_attack(character: Dictionary) -> Dictionary:
 	var skills: Array = character.get("skills", [])
 	var modules: Dictionary = character.get("modules", {})
