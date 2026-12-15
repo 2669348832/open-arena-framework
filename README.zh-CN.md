@@ -34,7 +34,7 @@ python tools/validate_characters.py
 
 ## 战斗与网络验证
 
-当前构建包含一个局域网 1v1 灰盒战斗验证：Host / Join、直接 IP + 端口、协议和游戏版本握手、房主权威移动与攻击、第三人称鼠标视角、跳跃、下蹲、生命值、先赢两回合、重赛。
+当前构建包含一个局域网 1v1 灰盒战斗验证：Host / Join、直接 IP + 端口、协议和游戏版本握手、房主权威移动与攻击、第三人称鼠标视角、跳跃（空中只收腿）、地面下蹲、生命值、先赢两回合、重赛。
 
 两个占位角色来自 CharacterData 角色包（`placeholder_striker` 和 `placeholder_warden`）。目前只接入了每个角色 1 号槽的普通攻击。
 

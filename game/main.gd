@@ -555,9 +555,11 @@ func _on_remote_state_received(snapshot: Dictionary) -> void:
 			state.score = int(info.get("score", 0))
 			state.attack.phase = "active" if bool(info.get("attacking", false)) else "idle"
 			var crouching := bool(info.get("crouching", false))
-			if bool(state.crouching) != crouching:
+			var airborne := bool(info.get("airborne", false))
+			if bool(state.crouching) != crouching or bool(state.on_ground) != (not airborne):
 				state.crouching = crouching
-				_update_player_visual(peer_id, crouching)
+				state.on_ground = not airborne
+				_update_player_visual(peer_id)
 
 	_update_match_ui()
 
@@ -642,7 +644,7 @@ func _host_reset_round_state() -> void:
 			node.rotation.y = _spawn_rotation(peer_id)
 			target_positions[peer_id] = node.position
 			target_rotations[peer_id] = node.rotation.y
-			_update_player_visual(peer_id, false)
+			_update_player_visual(peer_id)
 
 
 func _make_attack_state(character: Dictionary) -> Dictionary:
@@ -739,37 +741,52 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"move_speed": float(stats.get("move_speed", DEFAULT_MOVE_SPEED)),
 		"standing_height": standing_height,
 		"current_height": standing_height,
+		"body_bottom": 0.0,
+		"body_top": standing_height,
 		"crouching": false,
 		"vertical_velocity": 0.0,
 		"on_ground": true,
 		"score": 0,
 		"attack": _make_attack_state(character)
 	}
-	_update_player_visual(peer_id, false)
+	_update_player_visual(peer_id)
 	if net_log:
 		print("MAIN spawned player %d (%s) local=%s" % [peer_id, display_name, str(is_local)])
 
 
-func _update_player_visual(peer_id: int, crouching: bool) -> void:
+func _update_player_visual(peer_id: int) -> void:
 	if not player_visuals.has(peer_id) or not player_states.has(peer_id):
 		return
 	var state: Dictionary = player_states[peer_id]
-	var height := float(state.get("current_height", DEFAULT_HEIGHT))
-	if crouching:
-		height = float(state.standing_height) * 0.5
+	var standing_height := float(state.standing_height)
+	var airborne := not bool(state.on_ground)
+	if airborne:
+		# Jumping only tucks the legs: the lower bound moves up by 1/3 of height.
+		# The upper bound stays at standing height; crouching is not allowed here.
+		state.crouching = false
+		state.body_bottom = standing_height / 3.0
+		state.body_top = standing_height
+	elif bool(state.crouching):
+		# Crouching moves the upper bound down by 1/2 of height; feet stay grounded.
+		state.body_bottom = 0.0
+		state.body_top = standing_height * 0.5
 	else:
-		height = float(state.standing_height)
+		state.body_bottom = 0.0
+		state.body_top = standing_height
+
+	var height := float(state.body_top) - float(state.body_bottom)
 	state.current_height = height
+	var center := (float(state.body_top) + float(state.body_bottom)) * 0.5
 
 	var visuals: Dictionary = player_visuals[peer_id]
 	var capsule_mesh: CapsuleMesh = visuals.capsule_mesh
 	capsule_mesh.height = height
 	var capsule_instance: MeshInstance3D = visuals.capsule_instance
-	capsule_instance.position.y = height * 0.5
+	capsule_instance.position.y = center
 	var marker: MeshInstance3D = visuals.marker
-	marker.position.y = height * 0.5
+	marker.position.y = center
 	var label: Label3D = visuals.label
-	label.position.y = height + 0.35
+	label.position.y = float(state.body_top) + 0.35
 
 
 func _remove_player(peer_id: int) -> void:
@@ -876,9 +893,8 @@ func _host_apply_input(
 		return
 	var player: Node3D = players[peer_id]
 
-	if bool(state.crouching) != crouch_held:
-		state.crouching = crouch_held
-		_update_player_visual(peer_id, crouch_held)
+	var was_airborne := not bool(state.on_ground)
+	var was_crouching := bool(state.crouching)
 
 	player.rotation.y = yaw
 
@@ -889,6 +905,12 @@ func _host_apply_input(
 		if net_log:
 			print("MATCH jump peer=%d height=%.2f" % [peer_id, jump_height])
 
+	# Crouching is only allowed while grounded. Jumping only tucks the legs.
+	if bool(state.on_ground):
+		state.crouching = crouch_held
+	else:
+		state.crouching = false
+
 	if not bool(state.on_ground):
 		state.vertical_velocity = float(state.vertical_velocity) - GRAVITY * delta
 		player.position.y = float(player.position.y) + float(state.vertical_velocity) * delta
@@ -896,8 +918,12 @@ func _host_apply_input(
 			player.position.y = GROUND_Y
 			state.vertical_velocity = 0.0
 			state.on_ground = true
+			state.crouching = crouch_held
 	else:
 		player.position.y = GROUND_Y
+
+	if was_airborne != (not bool(state.on_ground)) or was_crouching != bool(state.crouching):
+		_update_player_visual(peer_id)
 
 	var move := movement.limit_length(1.0)
 	var speed := float(state.get("move_speed", DEFAULT_MOVE_SPEED))
@@ -1136,6 +1162,7 @@ func _broadcast_snapshot() -> void:
 			"max_health": state.max_health,
 			"score": state.score,
 			"crouching": state.crouching,
+			"airborne": not bool(state.on_ground),
 			"attacking": state.attack.phase != "idle"
 		}
 	var snapshot := {
@@ -1286,7 +1313,7 @@ func _update_camera() -> void:
 	if (role == "host" or role == "client") and players.has(local_id) and player_states.has(local_id):
 		var player: Node3D = players[local_id]
 		var state: Dictionary = player_states[local_id]
-		var target := player.position + Vector3(0.0, float(state.current_height) * 0.7, 0.0)
+		var target := player.position + Vector3(0.0, float(state.body_top) * 0.7, 0.0)
 		var horizontal := cos(camera_pitch) * CAMERA_DISTANCE
 		var vertical := sin(camera_pitch) * CAMERA_DISTANCE
 		var offset := Vector3(
@@ -1307,11 +1334,17 @@ func _log_state() -> void:
 		var player: Node3D = players[peer_id]
 		var health_text := "?"
 		var height_text := "?"
+		var bounds_text := "?"
 		if player_states.has(peer_id):
 			health_text = "%.0f" % float(player_states[peer_id].health)
 			height_text = "%.2f" % float(player_states[peer_id].current_height)
-		parts.append("%d(%.2f,%.2f,%.2f)hp=%s h=%s" % [
-			peer_id, player.position.x, player.position.y, player.position.z, health_text, height_text
+			bounds_text = "%.2f..%.2f" % [
+				float(player_states[peer_id].body_bottom),
+				float(player_states[peer_id].body_top)
+			]
+		parts.append("%d(%.2f,%.2f,%.2f)hp=%s h=%s bounds=%s" % [
+			peer_id, player.position.x, player.position.y, player.position.z,
+			health_text, height_text, bounds_text
 		])
 	print("STATE role=%s local=%d round=%d over=%s match=%s score=[%s] players=%s" % [
 		role, local_id, round_number, str(round_over), str(match_over), _score_text(), ", ".join(parts)

@@ -22,7 +22,7 @@ signal remote_attack_received()
 signal remote_rematch_received()
 signal remote_state_received(states: Dictionary)
 
-const PROTOCOL_VERSION := 3
+const PROTOCOL_VERSION := 4
 const DEFAULT_GAME_VERSION := "0.1.0"
 
 var protocol_version: int = PROTOCOL_VERSION

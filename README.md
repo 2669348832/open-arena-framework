@@ -34,7 +34,7 @@ Both placeholder characters are data-only; their model, animation, VFX, and SFX 
 
 ## Combat and network spike
 
-The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, third-person mouse camera, jump, crouch, health, first-to-two rounds, and rematch.
+The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, third-person mouse camera, jump (leg-tuck while airborne), grounded crouch, health, first-to-two rounds, and rematch.
 
 The two placeholder characters come from CharacterData packages (`placeholder_striker` and `placeholder_warden`). Only each character's slot-1 basic attack is wired in so far.
 

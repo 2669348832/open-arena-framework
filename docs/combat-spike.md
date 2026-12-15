@@ -21,7 +21,8 @@ Status: implemented with third-person camera, jump, and crouch. Auto-duel, jump,
 - Mouse movement rotates the camera yaw/pitch; character facing and attack direction follow camera yaw.
 - `WASD` is camera-relative.
 - `LMB` attacks. `SPACE` jumps (jump height = 1/2 of standing character height; 0.90 for 1.8-tall characters).
-- `SHIFT` crouches (height = 1/2 of standing height; 0.90 for 1.8-tall characters).
+- While jumping, the character only tucks the legs: the lower body bound moves up by 1/3 of standing height (0.60 for a 1.8-tall character), while the upper bound stays at 1.80. Crouching is disabled while airborne.
+- `SHIFT` crouches only while grounded: the upper bound moves down by 1/2 of standing height (0.90 for a 1.8-tall character), while the feet remain at 0.00. If Shift is held on landing, crouch resumes on the next grounded tick.
 - Jump and crouch state are host-authoritative and replicated in snapshots.
 - `ESC` toggles mouse capture so the player can click **Leave**.
 
@@ -89,11 +90,11 @@ Two headless processes over loopback:
 - The match ended at `Host 0 - 2 Client`.
 - Client snapshots showed the same health, round, and score transitions as the host.
 - With `--auto-rematch` on the client, the host reset to round 1 and score 0-0 after the match ended.
-- With `--test-crouch` on the client, the host saw the client height change from 1.80 to 0.90.
-- With `--test-jump` on the client, the host logged `jump height=0.90` and saw the client snapshot Y rise (0.60) and return to 0.00.
+- With `--test-crouch` on the client, the host saw the client height change from 1.80 to 0.90 (bounds `0.00..0.90`).
+- With `--test-jump` and `--test-crouch` together, the host logged `jump height=0.90`; the airborne snapshot had height 1.20 and bounds `0.60..1.80`, proving the character tucked the legs instead of crouching. After landing, Shift was still held, and the host saw bounds `0.00..0.90`.
 - No script or RPC errors were printed.
 
-Protocol version is `3` for the third-person camera / jump / crouch input revision. Game version is `0.3.0`.
+Protocol version is `4` for the tuck/crouch bounds revision. Game version is `0.4.0`.
 
 ## Next step
 
