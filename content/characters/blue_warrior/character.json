@@ -3,14 +3,79 @@
   "id": "blue_warrior",
   "version": "0.7.0",
   "display_name": "Blue Warrior",
-  "description": "Blue dual-blade swordsman: right-hand long sword and left-hand short sword. Implemented slots: 1) three-hit ground combo with a 1m first-stage lunge, a 0.5s knock-up finisher, and an aerial spin slash that reflects projectiles; 2) Q returning short-sword throw with an outgoing and return hit, a 5s cooldown, and slots 1/3 locked while the sword is away; 3) hold E cross-guard with frontal damage reduction, stamina start/hold drain and break, and a 0.18s perfect parry. Passive wind momentum grants up to three 3s stacks from different moves and perfect parries, each adding 5% move speed and cooldown recovery. Jumps 1.5m and dodges 1.0m. Grey-box procedural weapon placeholders are used; formal skeletal animations are pending and values are provisional.",
+  "description": "Blue dual-blade swordsman: right-hand long sword and left-hand short sword. Implemented slots: 1) three-hit ground combo with a 1m first-stage lunge, a 0.5s knock-up finisher, and an aerial spin slash that reflects projectiles; 2) Q returning short-sword throw with an outgoing and return hit, a 5s cooldown, and slots 1/3 locked while the sword is away; 3) hold E cross-guard with frontal damage reduction, stamina start/hold drain and break, and a 0.18s perfect parry. Passive wind momentum grants up to three 3s stacks from different moves and perfect parries, each adding 5% move speed and cooldown recovery. Jumps 1.5m and dodges 1.0m. The imported v2 model, rig, and independent weapons are displayed in game; formal skeletal animations are pending and values are provisional.",
   "status": "prototype",
   "tags": ["prototype", "melee", "sword", "warrior"],
   "rig": "humanoid_a",
   "visuals": {
-    "model": null,
+    "model": "res://content/characters/blue_warrior/models/blue_warrior.glb",
     "materials": null,
-    "animation_set": null
+    "animation_set": null,
+    "attachments": {
+      "primary_weapon": {
+        "model": "res://content/characters/blue_warrior/models/long_sword.glb",
+        "bone": "Hand.R",
+        "position": [0.0, 0.06, 0.0],
+        "rotation_degrees": [90.0, 0.0, 0.0]
+      },
+      "offhand_weapon": {
+        "model": "res://content/characters/blue_warrior/models/short_sword.glb",
+        "bone": "Hand.L",
+        "position": [0.0, 0.06, 0.0],
+        "rotation_degrees": [90.0, 0.0, 0.0]
+      },
+      "scabbard_left": {
+        "model": "res://content/characters/blue_warrior/models/long_scabbard.glb",
+        "bone": "Hips",
+        "position": [0.30, 0.09, 0.04],
+        "rotation_degrees": [12.0, 50.0, 0.0]
+      },
+      "scabbard_right": {
+        "model": "res://content/characters/blue_warrior/models/short_scabbard.glb",
+        "bone": "Hips",
+        "position": [-0.30, 0.09, 0.05],
+        "rotation_degrees": [8.0, -50.0, 0.0]
+      }
+    },
+    "base_pose": [
+      {"bone": "UpperArm.L", "axis": [1.0, 0.0, 0.0], "degrees": -58.0},
+      {"bone": "UpperArm.R", "axis": [1.0, 0.0, 0.0], "degrees": -58.0},
+      {"bone": "LowerArm.L", "axis": [0.0, 0.0, 1.0], "degrees": -42.0},
+      {"bone": "LowerArm.R", "axis": [0.0, 0.0, 1.0], "degrees": 42.0},
+      {"bone": "Hand.L", "axis": [0.0, 0.0, 1.0], "degrees": -12.0},
+      {"bone": "Hand.R", "axis": [0.0, 0.0, 1.0], "degrees": 12.0},
+      {"bone": "Head", "axis": [1.0, 0.0, 0.0], "degrees": 5.0},
+      {"bone": "Thumb1.L", "axis": [1.0, 0.0, 0.0], "degrees": -25.0},
+      {"bone": "Thumb2.L", "axis": [1.0, 0.0, 0.0], "degrees": -40.0},
+      {"bone": "Thumb3.L", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Index1.L", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Index2.L", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Index3.L", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Middle1.L", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Middle2.L", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Middle3.L", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Ring1.L", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Ring2.L", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Ring3.L", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Pinky1.L", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Pinky2.L", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Pinky3.L", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Thumb1.R", "axis": [1.0, 0.0, 0.0], "degrees": -25.0},
+      {"bone": "Thumb2.R", "axis": [1.0, 0.0, 0.0], "degrees": -40.0},
+      {"bone": "Thumb3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Index1.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Index2.R", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Index3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Middle1.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Middle2.R", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Middle3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Ring1.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Ring2.R", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Ring3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Pinky1.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Pinky2.R", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Pinky3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0}
+    ]
   },
   "stats": {
     "max_health": 100,

@@ -98,7 +98,7 @@ The orb hit check is posture-gated, not a vertical capsule overlap. The caster's
 ### Combat feedback
 
 - Every landed hit is presented independently on both machines. The host triggers feedback directly from its melee and projectile hit paths; the client infers hits from health decreases in consecutive snapshots. Hit feedback itself adds no field or RPC; protocol 10 added the stamina snapshot field and dodge request RPC, and protocol 11 adds the skill-state packet and the held guard input field.
-- Victim feedback: the capsule flashes white for 0.14 s and recoils 0.16 m / tilts 6° away from the impact over 0.2 s. An additive expanding flash, emissive particle sparks, and a brief point light appear at body height. A short impact sound plays from a three-voice pool; the audio is synthesized at runtime and no audio file is shipped.
+- Victim feedback: the character flashes white for 0.14 s and recoils 0.16 m / tilts 6° away from the impact over 0.2 s. An additive expanding flash, emissive particle sparks, and a brief point light appear at body height. A short impact sound plays from a three-voice pool; the audio is synthesized at runtime and no audio file is shipped.
 - Camera feedback: the local player's camera receives a light 0.20 s shake when that player lands a hit and a stronger shake when that player takes one.
 - Hit-stop: the host freezes authoritative simulation for 0.06 s after a hit while continuing to broadcast snapshots. A client freezes position interpolation, attack animation, and projectile extrapolation for 0.06 s when its damage detection triggers. Both sides use a local timer, so start times can differ by snapshot latency.
 - Status prompts: stun and knock-up display a colored billboard label above the target with the remaining time; both active statuses use separate lines. The same label also shows `GUARDING`, `GUARD HIT`, and `PARRY!` for guard state. The label hides when the timers end.
@@ -106,7 +106,7 @@ The orb hit check is posture-gated, not a vertical capsule overlap. The caster's
 
 ## Not in this spike
 
-- Formal skeletal character models and skeletal animations for any of the three slots, guards, or passives; the current slots use procedural capsule/box poses.
+- Formal skeletal animations for the three slots, guards, or passives. The v2 character models are displayed with hand-mounted weapons and a static base pose; guard/projectile visuals remain procedural.
 - A full HUD panel for status effects; only the in-world countdown label and control lock exist.
 - A dodge animation, afterimage, or visible invulnerability indicator; the dodge currently shows only the fast displacement and stamina change.
 - Weapon trails, attack-specific VFX/SFX beyond the generic hit feedback, or body/arm animation.
@@ -116,7 +116,7 @@ The orb hit check is posture-gated, not a vertical capsule overlap. The caster's
 - Player-vs-player body collision; Blue's 1 m first-stage lunge can overlap or pass through the opponent.
 - Arena obstacle collision; jump is vertical physics only.
 - Crouch-specific hurtboxes.
-- Final character models, arena art, or music.
+- Arena art or music.
 
 ## Controls
 
@@ -277,4 +277,4 @@ The user reported the 0.9 build played fine; the posture-rule and dodge-distance
 
 ## Next step
 
-Current focus is still character modeling (Blender). The two-machine LAN test and final balancing remain deferred; slots 2-3, guards, and passives are now implemented in the grey-box prototype. Formal skeletal animations still wait for accepted models/rigs.
+Current focus is formal skeletal animation for the accepted v2 models. The two-machine LAN test and final balancing remain deferred; slots 2-3, guards, and passives are implemented in the prototype, and the v2 models are displayed with a static base pose.

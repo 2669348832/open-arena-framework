@@ -1,6 +1,6 @@
 # Red Mage staff prototype
 
-Status: implemented on 2026-12-16 in game version `0.12.0` (protocol `11`). The client plays the red `red_mage` package. The host is [Blue Warrior](blue-warrior.md). Package version: `0.6.0`. Slots 1-3, the moon-mirror guard, and the Moonlight charge passive are implemented on the grey-box player; formal skeletal animation and model integration are still pending.
+Status: implemented on 2026-12-16 in game version `0.12.0` (protocol `11`). The client plays the red `red_mage` package. The host is [Blue Warrior](blue-warrior.md). Package version: `0.6.0`. Slots 1-3, the moon-mirror guard, and the Moonlight charge passive are implemented on the grey-box player; the v2 model is integrated in a static base pose and formal skeletal animation is still pending.
 
 ## Weapon and cast
 
@@ -69,7 +69,7 @@ All values below are provisional unless the user specified them (0.5 s follow-up
 - Front attacks are reduced to x0.2 and cannot apply stun or knock-up; back attacks are unaffected. Front is a 180-degree half-plane around the mage's facing. Guarding multiplies move speed by 0.55, allows turning, and prevents attacks, casting, the 3 m backdash, and jumping. It is ground-only. Releasing E or dodging cancels it.
 - The perfect-parry window is 0.2 s. It negates damage and costs no extra stamina. A melee attacker is stunned for 0.4 s and pushed up to 1.0 m. A staff orb is reflected instead: ownership changes to the mage, velocity is reversed, lifetime is reset, and speed/damage/on-hit effect/launch posture are preserved. A normal guard destroys a front staff orb and takes the reduced damage.
 - Reflection is intentionally limited to staff orbs. Blue's returning short sword is a physical projectile; a red guard can block or parry it but cannot take ownership or reflect it. A perfect parry of the short sword instead stuns/pushes Blue, who immediately recalls the sword.
-- Blue's cross-guard can perfect-parry an orb but does not reflect it: the orb is destroyed and its caster is stunned/pushed. The barrier is drawn as a translucent blue disc in front of the capsule; the overhead label shows `GUARDING`, `GUARD HIT`, or `PARRY!`.
+- Blue's cross-guard can perfect-parry an orb but does not reflect it: the orb is destroyed and its caster is stunned/pushed. The barrier is drawn as a translucent blue disc in front of the character; the overhead label shows `GUARDING`, `GUARD HIT`, or `PARRY!`.
 
 ## Passive — Moonlight charge
 
@@ -129,10 +129,10 @@ Blue-side tests are listed in [blue-warrior.md](blue-warrior.md). Existing stanc
 
 ## Current limits
 
-- Capsule body with a box staff and procedural staff/sweep/guard poses. There is no skeletal body animation, orb trail, or cast-specific SFX yet (generic hit VFX and a procedural hit sound exist).
+- Red Mage's v2 rigged model is displayed with a hand-mounted staff and curled-finger grip pose. It uses a static base pose for now; there is no skeletal body animation, staff cast/sweep animation, orb trail, or cast-specific SFX yet (generic hit VFX and a procedural hit sound exist).
 - Stun/knock-up show an overhead countdown label, forced posture, and inaction; there is no further status HUD or unique status VFX yet.
 - No local prediction for the client's own cast or skills; poses advance from host snapshots.
 - Orbs do not collide with other projectiles, walls, or terrain. They respect arena bounds, lifetime, horizontal target overlap, and the posture hit table; vertical height is not part of the hit check, so a high-launch orb can still hit a standing target. Crouched casts keep the 1.2 m raised-staff visual origin.
-- All three slots, the guard, and Moonlight charge are wired on the grey-box player. Guarding suppresses normal stamina regeneration and applies the data hold drain as a net drain. The v2 red mage/staff model GLBs (50,000 / 9,000 triangles, Godot 4.8 verification PASS) are imported under `content/characters/red_mage/models/` and licensed; display integration and skeletal animations are still pending.
+- All three slots, the guard, and Moonlight charge are wired on the grey-box player. Guarding suppresses normal stamina regeneration and applies the data hold drain as a net drain. The v2 red mage/staff model GLBs (50,000 / 9,000 triangles, Godot 4.8 verification PASS) are displayed in game through `visuals`; skeletal animations are still pending.
 - Dodge distance is per-character `stats.dodge_distance`; duration, invulnerability, and stamina cost are globals. There is no dedicated dodge or invulnerability VFX yet; stamina bars are in the HUD.
 - Two-machine LAN testing with protocol `11` / game `0.12.0` is still pending.

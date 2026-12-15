@@ -2,7 +2,7 @@
   "schema_version": "0.1.0",
   "id": "humanoid_a",
   "display_name": "Humanoid A (shared 50-bone rig)",
-  "description": "Shared humanoid rig descriptor for the first vertical slice: 20 body bones plus 30 finger bones (Thumb, Index, Middle, Ring, Pinky x 3 segments x L/R). Formal v2 character asset packages use this skeleton without dedicated weapon sockets; in-game character visuals are still placeholders pending integration.",
+  "description": "Shared humanoid rig descriptor for the first vertical slice: 20 body bones plus 30 finger bones (Thumb, Index, Middle, Ring, Pinky x 3 segments x L/R). The v2 character models use this skeleton without dedicated weapon sockets; the game displays them through CharacterVisual; formal skeletal animations are pending.",
   "version": "0.2.0",
   "status": "shared",
   "model": null,
@@ -71,6 +71,6 @@
   "license": {
     "content_license": "CC-BY-SA-4.0",
     "author": "Open Arena Framework contributors",
-    "source": "Original placeholder rig descriptor for Open Arena Framework"
+    "source": "Original shared humanoid rig descriptor for Open Arena Framework"
   }
 }

@@ -1240,6 +1240,40 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 
 	player_root.add_child(player)
 	players[peer_id] = player
+
+	# The formal v2 model replaces the capsule body and the old box weapons. It
+	# carries the 50-bone rig, the independent weapon/scabbard GLBs and a static
+	# base pose; display-only recoil still lives on visual_root above it.
+	var formal_visual: CharacterVisual = null
+	var formal_offhand: Node3D = null
+	var visuals_value: Variant = character.get("visuals", {})
+	if visuals_value is Dictionary:
+		var candidate_visual := CharacterVisual.new()
+		candidate_visual.name = "FormalCharacter"
+		visual_root.add_child(candidate_visual)
+		if candidate_visual.load_visuals(visuals_value, flash_material):
+			formal_visual = candidate_visual
+			formal_offhand = formal_visual.get_attachment("offhand_weapon")
+			if net_log:
+				print("VISUAL formal %s loaded: bones=%d attachments=%s" % [
+					character_id,
+					formal_visual.get_skeleton().get_bone_count(),
+					str(formal_visual.attachments.keys())
+				])
+			mesh_instance.visible = false
+			marker.visible = false
+			var primary_pivot_value: Variant = weapon_info.get("pivot")
+			if primary_pivot_value != null:
+				(primary_pivot_value as Node3D).visible = false
+			var offhand_pivot_value: Variant = offhand_info.get("pivot")
+			if offhand_pivot_value != null:
+				(offhand_pivot_value as Node3D).visible = false
+		else:
+			if net_log:
+				print("VISUAL formal %s failed; using capsule fallback" % character_id)
+			visual_root.remove_child(candidate_visual)
+			candidate_visual.queue_free()
+
 	player_visuals[peer_id] = {
 		"visual_root": visual_root,
 		"capsule_mesh": capsule,
@@ -1256,6 +1290,9 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"offhand_pivot": offhand_info.get("pivot"),
 		"offhand_data": offhand_info.get("data", {}),
 		"offhand_instance": offhand_info.get("mesh"),
+		"formal_visual": formal_visual,
+		"formal_offhand": formal_offhand,
+		"use_formal_weapons": formal_visual != null,
 		"guard_visual": guard_visual_info.get("root"),
 		"guard_material": guard_visual_info.get("material"),
 		"guard_color": guard_visual_info.get("color", Color(0.72, 0.84, 1.0))
@@ -1347,6 +1384,12 @@ func _update_player_visual(peer_id: int) -> void:
 	capsule_mesh.height = height
 	var capsule_instance: MeshInstance3D = visuals.capsule_instance
 	capsule_instance.position.y = center
+	var formal_visual_value: Variant = visuals.get("formal_visual")
+	if formal_visual_value != null and is_instance_valid(formal_visual_value):
+		var formal_visual: CharacterVisual = formal_visual_value
+		formal_visual.set_body_bounds(
+			float(state.body_bottom), float(state.body_top), standing_height
+		)
 	var marker: MeshInstance3D = visuals.marker
 	marker.position.y = center
 	var label: Label3D = visuals.label
@@ -1821,7 +1864,12 @@ func _update_weapon_visual(peer_id: int) -> void:
 		offhand_pose = _boomerang_offhand_pose(state, slot2, offhand_pose)
 		if slot2_phase == "away" or away:
 			offhand_visible = false
-	offhand_pivot.visible = offhand_visible
+	var use_formal_weapons := bool(visuals.get("use_formal_weapons", false))
+	offhand_pivot.visible = offhand_visible and not use_formal_weapons
+	var formal_offhand_value: Variant = visuals.get("formal_offhand")
+	if formal_offhand_value != null and is_instance_valid(formal_offhand_value):
+		var formal_offhand: Node3D = formal_offhand_value
+		formal_offhand.visible = offhand_visible
 	if offhand_visible:
 		_set_weapon_pivot_pose(offhand_pivot, offhand_pose)
 

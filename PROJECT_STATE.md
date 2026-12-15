@@ -1,20 +1,22 @@
 # Open Arena Framework — 项目状态与续接文档
 
-> 更新：2026-12-16 06:15（Asia/Shanghai）<br>
+> 更新：2026-12-16 06:28（Asia/Shanghai）<br>
 > 当前版本：`0.12.0`<br>
 > 网络协议：`11`<br>
 > 代码基线提交：`08a6a33`（0.12.0 动作模组 + 自动表演）<br>
-> 当前工作方向：0.12.0 动作模组与自动表演已完成；角色资产 v2 已验收、在仓库外正式包转正，GLB 与 Godot 提取贴图已导入游戏仓库；下一步接入角色显示与正式动画<br>
+> 当前工作方向：0.12.0 动作模组与自动表演已完成；角色资产 v2 已转正、入库并接入游戏显示；下一步制作并接入正式骨骼动画片段<br>
 > 用途：上下文压缩或新会话时先读本文件，不要重读完整对话。
 
-> **资产 v2 已转正并入库（2026-12-16 06:15，第 1 步 + 第 2 步导入）**：
+> **资产 v2 已转正、入库并接入显示（2026-12-16 06:28，第 1 步 + 第 2 步完成）**：
 > - 用户于 2026-12-16 验收候选 v2。两套仓库外正式包已完成转正：v1 的 `models/`、`.blend`、`previews/`、`reports/`、`godot_verify/`、`README.md` 归档到各自 `archive/v1_2026-12-16/`；正式 `models/`、`.blend`、`previews/final/`、`reports/`、`godot_verify/` 已更新为 v2。正式包路径仍是 `../tripo-work/blue_warrior_formal/` 和 `../tripo-work/red_mage_formal/`。
 > - 蓝方：50 骨（含 30 手指骨）、50,318 tri、右手镜像补齐五指、剑鞘 0.8×（0.76036 m / 0.4002 m）；红方：50 骨、50,000 tri、法杖 1.8055 m 与握柄中心原点未改、静态握持测试完成。两者均无额外 weapon socket；朝向按用户选择的 A 方案由游戏视觉根节点旋转 180°。
 > - 正式包已重跑独立 Godot 4.8 验证：蓝、红均 **GODOT VALIDATION PASS**；正式 `.blend` 为 50 骨、视口 Solid+Texture、F12 用 Cycles；`reports/` 已写入当前报告、验证日志和 SHA-256。v2 最终预览包含 Workbench 总览、T-pose、手部/指骨与剑鞘对比以及 Cycles 总览。
 > - 授权：用户确认即梦AI参考图与 Tripo 输出为其个人资产，允许去水印并用于本项目。`ASSETS_LICENSE.md` 已按 7 个 GLB 逐文件登记，许可 CC BY-SA 4.0，署名 `Open Arena Framework contributors`；Godot 导入时提取的 21 张贴图和 `.import` sidecar 作为 GLB 的派生物记录在同一许可下。最终 GLB/预览/提取贴图未见可见水印；带水印参考原图仅在仓库外审阅目录。
 > - 已导入：7 个正式 GLB 复制到 `content/characters/blue_warrior/models/`（5 个，17.05 MB）和 `content/characters/red_mage/models/`（2 个，10.73 MB）。Godot 4.8 导入成功（0 warning/error），并在同目录生成 21 张提取贴图及 `.import` sidecar；两个 `models/` 目录合计约 44.5 MB。额外 headless 加载检查 PASS（7 个 PackedScene 全部可载入；蓝 50 骨 / 50,318 tri，红 50 骨 / 50,000 tri，武器 tri 数与正式包一致）。
-> - 游戏仍为 0.12.0 / 协议 11，仍使用胶囊与程序化武器；`character.json` 的 `visuals` 仍为 `null`，尚未接入模型显示。仓库共享 `humanoid_a.json` 仍为 v0.2.0 / 50 骨。
-> - 下一步（第 2 步剩余）：在 `game/main.gd` 接入 v2 模型显示（替换胶囊、按 A 方案将视觉根节点旋转 180°、Hand/Hips 挂点），随后制作正式骨骼动画。不要继续消费 Tripo 积分（余额 160）。
+> - 显示接入完成：新增 `game/character_visual.gd`，由 `visuals.model` 载入角色、按 `visuals.attachments` 将武器/剑鞘挂到 `Hand.L/R` 与 `Hips`、应用 `base_pose`（手臂、手指握姿、法杖手补偿），并对模型包装节点应用 A 方案 180° Y 旋转。`game/main.gd` 用正式模型隐藏旧胶囊和盒子武器，保留命中闪白 overlay；蓝方短剑投掷期间挂手短剑同步隐藏；没有模型数据的角色仍回退胶囊/盒子。
+> - 共同数据格式已补齐：`visuals` 新增可选的 `attachments` 与 `base_pose`，校验器会检查模型路径、挂点骨骼、静态姿态轴/角度等；`docs/character-schema.md` 已记录。两个角色仍为 0.12.0 / 协议 11，正式骨骼动画未制作；攻击、格挡、位移等动作目前保持静态基础姿态，蹲伏/空中收腿暂时通过模型 Y 缩放/抬升占位。
+> - 验证：headless host/client 生成双角色、`--auto-duel` 与 `--test-blue=boomerang` 通过（0 脚本错误）；VISUAL 日志确认蓝方 50 骨与 4 个附件、红方 50 骨与 1 个附件载入，投掷时武器离手状态无报错；临时 Godot 渲染探针确认 180° 朝向、武器/剑鞘挂点与静态握持姿态。
+> - 下一步：制作正式骨骼动画片段（建议先蓝方垂直切片），替换蹲伏、收腿、攻击、格挡和位移等静态占位；不要继续消费 Tripo 积分（余额 160）。
 
 > **历史交接重点（2026-12-16 04:55，v1 状态；最新状态见上方资产验收块）**：`0.12.0`（协议 `11`）已在灰盒版实现 `docs/movesets.md` 的两个角色完整动作模组（代码提交 `0115236`）：蓝色 `boomerang_blade`（Q）、`guard`（按住 E）、`wind_momentum`；红色 `staff_sweep`（Q）、`guard`（按住 E、完美招架反射法球）、`moonlight_charge`。新增 `_apply_skill_state` 20 Hz 小包以保持 MTU；自动测试和自动对战通过。**红色法师与法杖正式包仍待验收/授权**，位置 `tripo-work/red_mage_formal/`：角色 **50,000 tri / 24,508 Blender 顶点 / 20 骨 / 4 影响 / 0 未加权 / T-pose**，法杖 **9,000 tri**（原点在握柄中心，距底端约 0.56 m，全长 1.8055 m）；独立 Godot 4.8 验证 **PASS**。**资产仍在仓库外，未并入游戏、未更新 `ASSETS_LICENSE.md`；没有新增 Tripo 消费，余额 160。** 仍待用户最终确认：法杖长度（当前 1.8055 m，动作草案建议约 1.55–1.60 m）/握柄中心原点还是改中点、是否扩手指/武器挂点骨、授权条款。蓝色剑客正式包仍待验收。原始高模、第一次角色生成的背视图水印问题和修复记录在 `tripo-work/red_mage_h35_review/`。<br>
 > **Blender 查看（2026-12-16 06:10）**：两套 v2 正式 `.blend` 都以 Solid + Texture、相机视图打开，骨架（`HumanoidA`，50 骨）默认可见；按小键盘 `0` 可切换相机视图，按 `F12` 用 Cycles。v1 的旧 Material Preview 提示只适用于已归档文件；该归档的旧 `.blend` 仍保留 Material Preview 设置。
@@ -451,4 +453,4 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 
 读本文件 + `git log --oneline -5` + 当前文件状态即可续接，不需要重读完整对话。
 
-如果用户说“继续”或“下一步”，默认先检查当前工作区是否有未提交修改，再看第 6 节。**当前状态：0.12.0 / 协议 11 的动作模组（三个主动槽、格挡/招架、击退、两个被动）和自动表演赛已在灰盒版实现并验证；两套正式 v2 角色包的 GLB 已导入游戏仓库 `content/characters/<id>/models/`，`ASSETS_LICENSE.md` 已逐文件登记（CC BY-SA 4.0，署名 `Open Arena Framework contributors`）；Godot 4.8 导入与 headless 加载检查 PASS。游戏仍使用胶囊和程序化武器，`character.json` 的 `visuals` 仍为 `null`，正式模型显示接入和骨骼动画未制作。下一步是显示接入（A 方案 180°、Hand/Hips 挂点）与正式动画；未获确认前不要继续消费 Tripo 积分。** 当前游戏仍在使用胶囊和程序化双刀/法杖/护盾，不要误以为模型已接入。Blender 5.3.1 已安装；Tripo key 只放在本机仓库外凭据文件中，不要加进 DSH 模型页，也不要写入仓库。Tripo 的 `tcli_` 是客户端 ID，不能当 API key 用，必须用 `tsk_`；Studio 和 API 独立计费；本轮已用 165 积分、余额 160，未经确认不要继续消费积分。生成脚本、任务记录、网格统计在 `tripo-work/scripts/`、`tripo-work/blue_warrior_formal/`、`tripo-work/red_mage_formal/` 和各自原始包的 `metadata/`；本轮 v2 验收快照在两者的 `candidates/2026-12-16_finger_pass/`。蓝色角色配色、双持手位、剑鞘挂法和目标面数，以及红色法师的握柄中心原点/法杖长度，后续如需调整再另行确认。延后项：0.12 人工与双机测试、数值调优、正式动画/模型接入、灰盒地图和资产管线。不要自动开始排位/官网/账号系统。
+如果用户说“继续”或“下一步”，默认先检查当前工作区是否有未提交修改，再看第 6 节。**当前状态：0.12.0 / 协议 11 的动作模组（三个主动槽、格挡/招架、击退、两个被动）和自动表演赛已在灰盒版实现并验证；两套正式 v2 模型已通过 `CharacterVisual` 在游戏中显示（静态基础姿态、手挂武器、腰挂剑鞘、180° 模型包装旋转），`character.json` 的 `visuals` 已填写并登记 `ASSETS_LICENSE.md`；Godot 4.8 导入、场景生成与 headless AUTO_DUEL/boomerang 测试通过。正式骨骼动画尚未制作，攻击/格挡/位移仍保持静态姿态，蹲伏/空中收腿使用模型缩放/抬升占位。下一步制作正式骨架动画；未获确认前不要继续消费 Tripo 积分。** 当前游戏角色使用 v2 模型和静态基础姿态；旧胶囊/盒子只在模型加载失败时作为后备。Blender 5.3.1 已安装；Tripo key 只放在本机仓库外凭据文件中，不要加进 DSH 模型页，也不要写入仓库。Tripo 的 `tcli_` 是客户端 ID，不能当 API key 用，必须用 `tsk_`；Studio 和 API 独立计费；本轮已用 165 积分、余额 160，未经确认不要继续消费积分。生成脚本、任务记录、网格统计在 `tripo-work/scripts/`、`tripo-work/blue_warrior_formal/`、`tripo-work/red_mage_formal/` 和各自原始包的 `metadata/`；本轮 v2 验收快照在两者的 `candidates/2026-12-16_finger_pass/`。蓝色角色配色、双持手位、剑鞘挂法和目标面数，以及红色法师的握柄中心原点/法杖长度，后续如需调整再另行确认。延后项：0.12 人工与双机测试、数值调优、正式骨骼动画、灰盒地图和资产管线。不要自动开始排位/官网/账号系统。

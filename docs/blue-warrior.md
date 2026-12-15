@@ -1,6 +1,6 @@
 # Blue Warrior sword prototype
 
-Status: implemented on 2026-12-16 in game version `0.12.0` (protocol `11`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package. Package version: `0.7.0`. Slots 1-3, the cross-guard, and the Wind passive are implemented on the grey-box player; formal skeletal animation and model integration are still pending.
+Status: implemented on 2026-12-16 in game version `0.12.0` (protocol `11`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package. Package version: `0.7.0`. Slots 1-3, the cross-guard, and the Wind passive are implemented on the grey-box player; the v2 model is integrated in a static base pose and formal skeletal animation is still pending.
 
 ## Moveset
 
@@ -59,7 +59,7 @@ Each stage/action can hit once per opponent. Hit detection is the host-authorita
 - Hold E on the ground with no active slot action to enter the cross-guard. Starting costs 1 stamina. While held, the guard drains 0.6 stamina/s and normal stamina regeneration is suppressed (net drain is 0.6/s). At 0 stamina the guard breaks into 0.8 s stun. Holding E through a forced cancellation does not automatically re-enter until E is released.
 - Front attacks are reduced to x0.25 and cannot apply stun or knock-up; back attacks are unaffected. Front is a 180-degree half-plane around Blue's facing direction. Guarding multiplies move speed by 0.6, allows turning, and prevents attacking, using slots 2/3, or jumping. It is ground-only. Releasing E or dodging cancels it.
 - During the first 0.18 s after entering, a frontal hit is a perfect parry: no damage, no extra stamina cost, and the attacker is stunned for 0.5 s and pushed up to 0.6 m. Against projectiles the projectile is destroyed and its caster receives the same stun/push; Blue does not reflect it.
-- The geometric guard indicator is a pair of translucent crossed bars in front of the capsule. The player status label shows `GUARDING`, `GUARD HIT`, or `PARRY!`.
+- The geometric guard indicator is a pair of translucent crossed bars in front of the character. The player status label shows `GUARDING`, `GUARD HIT`, or `PARRY!`.
 
 ## Passive — Wind momentum
 
@@ -142,8 +142,8 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=4.5
 
 ## Current limits
 
-- Capsule body with procedural dual blades, off-hand short sword, guard bars, and no arm/hand/body skeletal animation. There is no sword trail and no character-specific audio yet (generic hit VFX and a procedural hit sound exist).
-- Slots 1-3, the guard, and the Wind passive are wired on the grey-box player. The v2 formal model files are imported under `content/characters/blue_warrior/models/` and asset licensing is recorded; display integration and skeletal animations are still pending. The two-machine LAN test also remains pending. Guarding suppresses normal stamina regeneration and applies the data hold drain as a net drain; the startup costs 1 stamina.
+- The v2 rigged model is displayed with hand-mounted long/short swords, hip-mounted scaled scabbards, curled-finger grip pose, and separate guard bars. It uses a static base pose for now; there is no arm/hand/body skeletal animation clip yet. There is no sword trail and no character-specific audio yet (generic hit VFX and a procedural hit sound exist).
+- Slots 1-3, the guard, and the Wind passive are wired on the grey-box player. The v2 formal model is wired through `visuals` and displayed in game; skeletal animations are still pending. The two-machine LAN test also remains pending. Guarding suppresses normal stamina regeneration and applies the data hold drain as a net drain; the startup costs 1 stamina.
 - No vertical sword-mesh trace; melee uses a flat sector plus vertical body-overlap. The air spin can therefore pass over a crouched target. Statuses show a countdown label above the target and the control lock; there is no further status HUD or unique status VFX yet.
 - Knock-up and stun are full control locks (including movement and facing), matching "stop the current action and disable all modules".
 - There is no player-vs-player collision; the 1 m first-stage lunge can overlap or pass through the opponent.

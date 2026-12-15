@@ -1,12 +1,13 @@
 # game/
 
-The Godot project shell and grey-box 1v1 combat spike.
+The Godot project shell and 1v1 combat spike.
 
 - [main.tscn](main.tscn) is the boot scene.
-- [main.gd](main.gd) builds the arena, host/join UI, HUD (health, stamina, Q cooldown, passives, guard), combat feedback, and two capsule players with procedural weapons and guard barriers.
+- [main.gd](main.gd) builds the arena, host/join UI, HUD (health, stamina, Q cooldown, passives, guard), combat feedback, and two v2 character visuals with hand-mounted weapon/scabbard GLBs and guard barriers. Capsule bodies and box weapons remain as fallback visuals.
+- [character_visual.gd](character_visual.gd) loads a character model from `character.json`'s `visuals`, applies its attachments and static base pose, rotates the model wrapper 180°, and exposes the skeleton and attachments for the future animation layer.
 - [character_data.gd](character_data.gd) loads CharacterData v0.1 packages for the host (`blue_warrior`) and client (`red_mage`).
 - The `Network` child uses [network_session.gd](../net/network_session.gd).
-- Still missing: final character models, skeletal/body animations, weapon trails, dodge/invulnerability VFX, and character-specific sound effects. Slots 2-3, hold-to-guard, and passives are implemented on the grey-box players. Hit effects and the hit sound are procedural.
+- Still missing: skeletal/body animation clips, weapon trails, dodge/invulnerability VFX, and character-specific sound effects. Slots 2-3, hold-to-guard, and passives are implemented on the grey-box players. Hit effects and the hit sound are procedural.
 
 Run from this directory:
 

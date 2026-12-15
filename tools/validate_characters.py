@@ -35,6 +35,13 @@ SKILL_REQUIRED = SKILL_ALLOWED
 
 BOX_ALLOWED = {"shape", "bone", "size", "radius", "height", "offset"}
 
+VISUALS_REQUIRED = {"model", "materials", "animation_set"}
+VISUALS_ALLOWED = VISUALS_REQUIRED | {"attachments", "base_pose"}
+ATTACHMENT_REQUIRED = {"model", "bone", "position", "rotation_degrees"}
+ATTACHMENT_ALLOWED = ATTACHMENT_REQUIRED
+BASE_POSE_REQUIRED = {"bone", "axis", "degrees"}
+BASE_POSE_ALLOWED = BASE_POSE_REQUIRED
+
 RIG_REQUIRED = {
     "schema_version", "id", "version", "display_name", "description",
     "status", "model", "skeleton", "anchors", "license",
@@ -44,6 +51,30 @@ RIG_ALLOWED = RIG_REQUIRED
 
 def is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def check_vector3(value: Any, label: str, errors: list[str]) -> bool:
+    if (
+        not isinstance(value, list)
+        or len(value) != 3
+        or not all(is_number(component) for component in value)
+    ):
+        errors.append(f"{label} must be an array of three numbers")
+        return False
+    return True
+
+
+def check_resource_path(
+    value: Any,
+    label: str,
+    root: Path,
+    errors: list[str],
+) -> None:
+    if not isinstance(value, str) or not value.startswith("res://"):
+        errors.append(f"{label} must be a res:// path")
+        return
+    if not (root / value.removeprefix("res://")).exists():
+        errors.append(f"{label} references missing file '{value}'")
 
 
 def load_json(path: Path, errors: list[str]) -> Any:
@@ -236,11 +267,67 @@ def validate_character(
     if not isinstance(visuals, dict):
         errors.append(f"{path}: visuals must be an object")
     else:
-        for key in ("model", "materials", "animation_set"):
-            if key not in visuals:
-                errors.append(f"{path}: visuals.{key} is required")
-            elif visuals[key] is not None and not isinstance(visuals[key], str):
+        check_object(
+            visuals, VISUALS_REQUIRED, VISUALS_ALLOWED, f"{path}: visuals", errors
+        )
+        for key in VISUALS_REQUIRED:
+            if key in visuals and visuals[key] is not None and not isinstance(visuals[key], str):
                 errors.append(f"{path}: visuals.{key} must be a string or null")
+        for key in ("model", "materials", "animation_set"):
+            if isinstance(visuals.get(key), str) and visuals[key]:
+                check_resource_path(visuals[key], f"{path}: visuals.{key}", root, errors)
+
+        attachments = visuals.get("attachments")
+        if attachments is not None:
+            if not isinstance(attachments, dict):
+                errors.append(f"{path}: visuals.attachments must be an object")
+            else:
+                for attachment_id, attachment in attachments.items():
+                    prefix = f"{path}: visuals.attachments.{attachment_id}"
+                    if not isinstance(attachment_id, str) or not ID_RE.match(attachment_id):
+                        errors.append(f"{prefix}: attachment id must be lowercase snake_case")
+                    if not check_object(
+                        attachment,
+                        ATTACHMENT_REQUIRED,
+                        ATTACHMENT_ALLOWED,
+                        prefix,
+                        errors,
+                    ):
+                        continue
+                    check_resource_path(
+                        attachment.get("model"), f"{prefix}.model", root, errors
+                    )
+                    bone = attachment.get("bone")
+                    if not isinstance(bone, str) or bone not in bones:
+                        errors.append(f"{prefix}.bone must reference a rig bone")
+                    check_vector3(
+                        attachment.get("position"), f"{prefix}.position", errors
+                    )
+                    check_vector3(
+                        attachment.get("rotation_degrees"),
+                        f"{prefix}.rotation_degrees",
+                        errors,
+                    )
+
+        base_pose = visuals.get("base_pose")
+        if base_pose is not None:
+            if not isinstance(base_pose, list):
+                errors.append(f"{path}: visuals.base_pose must be an array")
+            else:
+                for index, entry in enumerate(base_pose):
+                    prefix = f"{path}: visuals.base_pose[{index}]"
+                    if not check_object(
+                        entry, BASE_POSE_REQUIRED, BASE_POSE_ALLOWED, prefix, errors
+                    ):
+                        continue
+                    bone = entry.get("bone")
+                    if not isinstance(bone, str) or bone not in bones:
+                        errors.append(f"{prefix}.bone must reference a rig bone")
+                    if check_vector3(entry.get("axis"), f"{prefix}.axis", errors):
+                        if all(abs(float(component)) < 0.000001 for component in entry["axis"]):
+                            errors.append(f"{prefix}.axis must not be zero")
+                    if not is_number(entry.get("degrees")):
+                        errors.append(f"{prefix}.degrees must be a number")
 
     stats = data.get("stats")
     if not isinstance(stats, dict) or not stats:

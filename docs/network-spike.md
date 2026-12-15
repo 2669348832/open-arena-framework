@@ -9,7 +9,7 @@ Status: accepted. User verified the LAN connection step on 2026-12-15. The netwo
 - Protocol version and game version handshake.
 - Host-authoritative movement: the host simulates both players; the client sends input.
 - 20 Hz snapshots from host to client, with client-side interpolation.
-- A blue host capsule with procedural dual blades and a short sword, plus a red mage capsule with a procedural staff and orb.
+- A blue host with the v2 dual-blade model and a red mage with the v2 staff model, plus procedural orb and guard effects.
 - Snapshots include per-player attack animation state (`attack_anim`: action, stage, phase, elapsed, duration), stamina, stun/knock-up timers, health, score, and stance. The active projectile list (id, kind, owner, position, velocity, radius, empowered) is also in the snapshot; clients extrapolate visuals between 20 Hz updates. Optional false/zero player fields and default projectile fields (orb kind, 0.12 radius, non-empowered) are omitted and reconstructed from client defaults to keep multi-projectile showcase frames below the ENet MTU.
 - A second 20 Hz unreliable-ordered packet (`_apply_skill_state`) carries per-player slot-2 `skill_anim`, cooldown, `weapon_away`, guard active/elapsed/hit/parry timers, and passive stacks/timer. Splitting this packet keeps the main snapshot below the ENet MTU.
 - Clear rejection on version mismatch.

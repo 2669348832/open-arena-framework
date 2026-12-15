@@ -3,14 +3,42 @@
   "id": "red_mage",
   "version": "0.6.0",
   "display_name": "Red Mage",
-  "description": "Red staff mage. Implemented slots: 1) staff cast fires a stunning orb on the ground or in the air; orb hits depend on the caster's launch posture and the target's contact posture, and pressing jump during the post-cast window performs a 3m backward dash; 2) Q crescent sweep with a 150-degree frontal hit, stun, and 1.5m knockback; 3) hold E moon-mirror guard with frontal damage reduction, stamina start/hold drain and break, and a 0.2s perfect parry that reflects staff orbs. Passive moonlight charge, gained by completing a backdash, empowers the next orb for 4s (1.3x damage, +0.2s stun). Dodges 2.0m. Grey-box procedural weapon placeholders are used; formal skeletal animations are pending and damage, timing, health, and move speed are provisional.",
+  "description": "Red staff mage. Implemented slots: 1) staff cast fires a stunning orb on the ground or in the air; orb hits depend on the caster's launch posture and the target's contact posture, and pressing jump during the post-cast window performs a 3m backward dash; 2) Q crescent sweep with a 150-degree frontal hit, stun, and 1.5m knockback; 3) hold E moon-mirror guard with frontal damage reduction, stamina start/hold drain and break, and a 0.2s perfect parry that reflects staff orbs. Passive moonlight charge, gained by completing a backdash, empowers the next orb for 4s (1.3x damage, +0.2s stun). Dodges 2.0m. The imported v2 model, rig, and independent weapons are displayed in game; formal skeletal animations are pending and damage, timing, health, and move speed are provisional.",
   "status": "prototype",
   "tags": ["prototype", "ranged", "mage", "staff"],
   "rig": "humanoid_a",
   "visuals": {
-    "model": null,
+    "model": "res://content/characters/red_mage/models/red_mage.glb",
     "materials": null,
-    "animation_set": null
+    "animation_set": null,
+    "attachments": {
+      "primary_weapon": {
+        "model": "res://content/characters/red_mage/models/staff.glb",
+        "bone": "Hand.R",
+        "position": [0.0, 0.06, 0.0],
+        "rotation_degrees": [90.0, 0.0, 0.0]
+      }
+    },
+    "base_pose": [
+      {"bone": "UpperArm.L", "axis": [1.0, 0.0, 0.0], "degrees": -35.0},
+      {"bone": "UpperArm.R", "axis": [1.0, 0.0, 0.0], "degrees": -35.0},
+      {"bone": "Hand.R", "axis": [1.0, 0.0, 0.0], "degrees": 35.0},
+      {"bone": "Thumb1.R", "axis": [1.0, 0.0, 0.0], "degrees": -25.0},
+      {"bone": "Thumb2.R", "axis": [1.0, 0.0, 0.0], "degrees": -40.0},
+      {"bone": "Thumb3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Index1.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Index2.R", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Index3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Middle1.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Middle2.R", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Middle3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Ring1.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Ring2.R", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Ring3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Pinky1.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0},
+      {"bone": "Pinky2.R", "axis": [1.0, 0.0, 0.0], "degrees": -45.0},
+      {"bone": "Pinky3.R", "axis": [1.0, 0.0, 0.0], "degrees": -30.0}
+    ]
   },
   "stats": {
     "max_health": 130,
