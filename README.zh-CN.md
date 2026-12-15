@@ -2,7 +2,7 @@
 
 一个以 Godot 4 为基础的开源、数据驱动的 3D 竞技框架。长期目标是做成社区驱动的平台：角色、地图和联赛属于社区，官方基础设施保持小而透明。
 
-> **状态：战斗验证阶段。** 仓库目前包含 Godot 工程外壳、角色数据 v0.1 和局域网 1v1 灰盒战斗验证：两个胶囊体角色、第三人称鼠标视角、普通攻击、跳跃、空中收腿/地面下蹲切换、生命值、回合和重赛。还没有正式美术或角色编辑器。
+> **状态：战斗验证阶段。** 仓库目前包含 Godot 工程外壳、角色数据 v0.1 和局域网 1v1 灰盒战斗验证：两个胶囊体角色（蓝色房主带有一把程序生成的剑）、第三人称鼠标视角、普通攻击、跳跃、空中收腿/地面下蹲切换、生命值、回合和重赛。还没有正式美术或角色编辑器。
 >
 > 当前操作、测试命令、已知限制和下一步记录在 [PROJECT_STATE.md](PROJECT_STATE.md)。
 
@@ -26,21 +26,26 @@
 
 角色是数据包，不是写死在代码里的分支。Schema v0.1 见 [docs/character-schema.md](docs/character-schema.md)。
 
-目前 `content/characters/` 下有两个占位角色包，都引用共享人形骨架 [content/rigs/humanoid_a.json](content/rigs/humanoid_a.json)。校验命令：
+目前 `content/characters/` 下有两个角色包，都引用共享人形骨架 [content/rigs/humanoid_a.json](content/rigs/humanoid_a.json)：
+
+- `blue_warrior`：房主使用的蓝色剑士，1 号槽是数据驱动的 `blade_combo`，包含地面三段连击和空中旋转斩。
+- `placeholder_warden`：客户端使用的红色占位角色，最终招式还没有定义。
+
+校验命令：
 
 ```text
 python tools/validate_characters.py
 ```
 
-两个占位角色目前只有数据；模型、动画、特效、音效字段仍然是 `null`。
+两个角色目前都还没有正式模型、动画、特效和音效。蓝色战士的剑和挥砍动作由基础几何体和数据生成；招式数据见 [docs/blue-warrior.md](docs/blue-warrior.md)。
 
 ## 战斗与网络验证
 
-当前构建包含一个局域网 1v1 灰盒战斗验证：Host / Join、直接 IP + 端口、协议和游戏版本握手、房主权威移动与攻击、第三人称鼠标视角、跳跃、空中收腿/地面下蹲切换（下蹲移速为站立时 2/3）、生命值、先赢两回合、重赛。
+当前构建包含一个局域网 1v1 灰盒战斗验证：Host / Join、直接 IP + 端口、协议和游戏版本握手、房主权威移动与攻击、第三人称鼠标视角、跳跃、空中收腿/地面下蹲切换（下蹲移速为站立时 2/3）、生命值、先赢两回合、重赛。蓝色房主另外拥有地面三段剑击和空中收腿旋转斩。
 
-两个占位角色来自 CharacterData 角色包（`placeholder_striker` 和 `placeholder_warden`）。目前只接入了每个角色 1 号槽的普通攻击。
+两个角色来自 CharacterData 角色包（`blue_warrior` 和 `placeholder_warden`）。目前只接入了每个角色 1 号槽的普通攻击。
 
-操作：`WASD` 相机相对移动，鼠标控制视角，鼠标左键攻击，`SPACE` 跳跃，`SHIFT` 在地面切换下蹲、在空中切换收腿，`R` 重赛，`ESC` 释放鼠标。
+操作：`WASD` 相机相对移动，鼠标控制视角，鼠标左键攻击，`SPACE` 跳跃，`SHIFT` 在地面切换下蹲、在空中切换收腿，`R` 重赛，`ESC` 释放鼠标。蓝色战士连续点击左键会接上地面三段剑击；在空中收腿时点击左键会使用旋转斩。
 
 操作、测试步骤和已知限制见 [docs/combat-spike.md](docs/combat-spike.md) 和 [docs/network-spike.md](docs/network-spike.md)。
 
@@ -64,7 +69,7 @@ game/       Godot 工程外壳：启动场景（战斗/UI 计划中）
 docs/       架构、路线图、schema、决策记录
 ```
 
-仓库目前包含 Godot 4.8 工程外壳、角色数据 v0.1 和局域网 1v1 灰盒战斗验证。下一个代码方向是打击反馈和剩余技能，等两台机器的战斗测试确认后再推进。
+仓库目前包含 Godot 4.8 工程外壳、角色数据 v0.1 和局域网 1v1 灰盒战斗验证。蓝色战士的剑击是当前战斗展示重点；接下来是打击反馈、剩余技能和最终的红色角色。
 
 ## 参与贡献
 

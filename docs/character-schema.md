@@ -11,7 +11,7 @@ content/
   rigs/
     humanoid_a.json                 # shared rig descriptor
   characters/
-    placeholder_striker/
+    blue_warrior/
       character.json
     placeholder_warden/
       character.json
@@ -68,6 +68,15 @@ Unknown top-level fields are rejected in v0.1; adding a field requires a schema 
 - `hitbox`: optional reference to a key in `hitboxes`.
 - `attack` and `defense` arrays must be non-empty. `passive` may be empty.
 - Every `attack`/`defense` module must be referenced by at least one skill.
+
+### Module kinds currently executed
+
+The v0.1 validator accepts free-form `params`; the Godot combat spike currently interprets these attack kinds:
+
+- `melee_sweep`: one startup/active/recovery swing using `damage`, `range`, `arc_degrees`, and the three timing fields.
+- `blade_combo`: a three-stage ground sword combo plus an optional airborne spin. The full parameter shape and current blue reference values are in [blue-warrior.md](blue-warrior.md).
+
+Other kinds can be stored and validated as data but are not executed yet. A new `blade_combo` character can be added without game-code changes if it only needs a differently shaped box sword and different stage/angle/timing values.
 
 ## Skills
 

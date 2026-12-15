@@ -27,7 +27,7 @@ The automated loopback test already produced a complete match (`Host 0 - 2 Clien
 
 - Host authoritative health and round state.
 - Rematch path.
-- Version check (protocol 2 / game 0.2.0).
+- Version check (protocol and game version must match).
 
 ## Deliberately deferred
 
