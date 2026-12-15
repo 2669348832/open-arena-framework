@@ -20,11 +20,13 @@ signal remote_input_received(input: Dictionary)
 signal remote_jump_received()
 signal remote_stance_toggle_received()
 signal remote_attack_received()
+signal remote_skill2_received()
 signal remote_dodge_received(direction: Vector2)
 signal remote_rematch_received()
 signal remote_state_received(states: Dictionary)
+signal remote_skill_state_received(states: Dictionary)
 
-const PROTOCOL_VERSION := 10
+const PROTOCOL_VERSION := 11
 const DEFAULT_GAME_VERSION := "0.1.0"
 
 var protocol_version: int = PROTOCOL_VERSION
@@ -119,6 +121,12 @@ func submit_attack() -> void:
 	_submit_attack.rpc_id(1)
 
 
+func submit_skill2() -> void:
+	if _role != "client" or _local_id == 0:
+		return
+	_submit_skill2.rpc_id(1)
+
+
 func submit_dodge(direction: Vector2) -> void:
 	if _role != "client" or _local_id == 0:
 		return
@@ -135,6 +143,12 @@ func broadcast_state(states: Dictionary) -> void:
 	if _role != "host" or _client_peer_id == 0:
 		return
 	_apply_state.rpc(states)
+
+
+func broadcast_skill_state(states: Dictionary) -> void:
+	if _role != "host" or _client_peer_id == 0:
+		return
+	_apply_skill_state.rpc(states)
 
 
 func _on_peer_connected(peer_id: int) -> void:
@@ -259,6 +273,14 @@ func _submit_attack() -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
+func _submit_skill2() -> void:
+	if _role != "host":
+		return
+	if multiplayer.get_remote_sender_id() == _client_peer_id:
+		remote_skill2_received.emit()
+
+
+@rpc("any_peer", "call_remote", "reliable")
 func _submit_dodge(direction: Vector2) -> void:
 	if _role != "host":
 		return
@@ -279,6 +301,13 @@ func _apply_state(states: Dictionary) -> void:
 	if _role != "client":
 		return
 	remote_state_received.emit(states)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _apply_skill_state(states: Dictionary) -> void:
+	if _role != "client":
+		return
+	remote_skill_state_received.emit(states)
 
 
 func _fail(reason: String) -> void:

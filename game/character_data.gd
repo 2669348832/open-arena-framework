@@ -56,13 +56,20 @@ static func get_dodge_distance(character: Dictionary) -> float:
 
 
 static func get_basic_attack(character: Dictionary) -> Dictionary:
+	return get_skill_binding(character, 1)
+
+
+## Returns {"skill": ..., "module": ...} for a skill slot, or {} when the slot
+## or its module is missing. This is intentionally shallow: params stay
+## free-form and each module kind interprets its own keys in game/main.gd.
+static func get_skill_binding(character: Dictionary, slot: int) -> Dictionary:
 	var skills: Array = character.get("skills", [])
 	var modules: Dictionary = character.get("modules", {})
 	for skill_value in skills:
 		if typeof(skill_value) != TYPE_DICTIONARY:
 			continue
 		var skill: Dictionary = skill_value
-		if int(skill.get("slot", 0)) != 1:
+		if int(skill.get("slot", 0)) != slot:
 			continue
 		var module_id := str(skill.get("module", ""))
 		for category in ["attack", "defense", "passive"]:
@@ -74,3 +81,14 @@ static func get_basic_attack(character: Dictionary) -> Dictionary:
 				if str(module.get("id", "")) == module_id:
 					return {"skill": skill, "module": module}
 	return {}
+
+
+static func get_passive(character: Dictionary) -> Dictionary:
+	var modules: Dictionary = character.get("modules", {})
+	var passive_list_value: Variant = modules.get("passive", [])
+	if not (passive_list_value is Array):
+		return {}
+	var passive_list: Array = passive_list_value
+	if passive_list.is_empty() or typeof(passive_list[0]) != TYPE_DICTIONARY:
+		return {}
+	return passive_list[0] as Dictionary

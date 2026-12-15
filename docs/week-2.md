@@ -15,6 +15,7 @@ Assumption: Week 1 network spike is accepted. Details of the implementation are 
 - [x] Match-over state and R-to-rematch request
 - [x] Automated auto-duel smoke test on loopback, including a remote rematch reset
 - [x] Grey-box hit feedback: hit flash, hit-stop, camera shake, procedural hit VFX/SFX, and overhead status labels
+- [x] 0.12.0 grey-box action modules: slots 2-3, guard/parry, knockback, passives, and their loopback tests
 - [ ] Two-machine LAN combat test
 - [ ] Human playtest: is the basic loop readable and fair
 
@@ -32,7 +33,7 @@ The automated loopback test already produced a complete match (2-0; the winning 
 
 ## Deliberately deferred
 
-- Guard and remaining skills (paused; current focus is character modeling for the skeletal versions).
+- Formal skeletal replacements for the guard and remaining skills (the grey-box rule set is implemented in 0.12.0; current focus is character modeling for the skeletal versions).
 - Weapon trails and character-specific hit animations.
 - Client prediction and rollback.
 - Arena collision, final art, and music.

@@ -1,6 +1,6 @@
 # Grey-box combat spike
 
-Status: implemented with third-person camera, jump, toggle tuck/crouch, Blue Warrior's sword combo/air spin, Red Mage's staff cast/orb/air-cast/backstep, posture-based orb hit rules, dodge/stamina, and combat feedback. The old attack-root rule is gone: attacks no longer stop ordinary movement, and Blue can jump during attacks. Status effects (stun, knock-up), the blue 1 m first-stage lunge, the 3 m mage backstep, projectile reflection, vertical melee overlap checks, and hit feedback are in. Loopback tests pass; a two-machine LAN combat test with protocol `10` is still needed.
+Status: implemented with third-person camera, jump, toggle tuck/crouch, Blue Warrior's sword combo/air spin/returning short sword/cross-guard/Wind passive, Red Mage's staff cast/orb/air-cast/backstep/crescent sweep/moon-mirror guard/Moonlight charge, posture-based orb hit rules, dodge/stamina, and combat feedback. The old attack-root rule is gone: attacks no longer stop ordinary movement, and Blue can jump during attacks. Status effects (stun, knock-up), the blue 1 m first-stage lunge, the 3 m mage backstep, projectile reflection, vertical melee overlap checks, and hit feedback are in. Current build: game 0.12.0, protocol 11. Loopback tests pass; a two-machine LAN combat test with protocol `11` is still needed.
 
 ## What works
 
@@ -11,17 +11,22 @@ Status: implemented with third-person camera, jump, toggle tuck/crouch, Blue War
 - Slot-1 attacks come from character data:
   - Blue: `warrior_sword`, kind `blade_combo` (three ground stages plus an air spin; strike damage 10 / 10 / 16, spin 14; timings in [blue-warrior.md](blue-warrior.md)).
   - Red: `mage_staff`, kind `staff_cast` (a cast that fires an orb, plus a jump-key backward dash follow-up; details in [red-mage.md](red-mage.md)).
+- Slots 2-3 and passives are also wired from character data:
+  - Blue: `boomerang_blade` (Q returning left-hand short sword; two-phase damage 14/8, 5 s cooldown, slots 1/3 locked while away), `guard` (hold E cross-guard; front damage x0.25, 1 stamina start, 0.6/s hold drain net, 0.8 s break, 0.18 s perfect parry), and `wind_momentum` (up to 3 stacks, 3 s, +5% move/cooldown recovery per stack).
+  - Red: `staff_sweep` (Q 150° / 2.3 m crescent; 18 damage, 0.4 s stun, 1.5 m knockback, 4 s cooldown), `guard` (hold E moon-mirror; front damage x0.2, stamina drain 0.5/s net, 0.2 s parry, reflects staff orbs), and `moonlight_charge` (a completed backdash charges the next orb for 4 s: x1.3 damage, +0.2 s stun).
+- Guard rules: only frontal attacks while facing the source are affected; guarding blocks stun/knock-up, reduces move speed (Blue x0.6 / Red x0.55), prevents attacks/skills/jumps, and cannot start in the air. Releasing E or dodging cancels it. A perfect parry negates damage and punishes melee attackers with stun and push; blue destroys a parried orb and punishes its caster, while red reflects the orb and preserves its damage/stun/launch posture. Full details are in [movesets.md](movesets.md).
 - Host-authoritative attack timing. Blue uses phase timing with startup → active → hold/sheathe/recovery; the mage uses cast startup → active → hold/lower, plus a dash phase.
 - Attack mobility: attacks no longer block ordinary movement or Blue's new jumps; the attack keeps running. Blue can jump during a ground combo. The mage's cast still owns Space as its backstep input until the whole sequence returns to idle, so he does not get a normal jump during that sequence. Forced attack movement (Blue's lunge and the mage's backstep) and dodge still own movement when active.
 - Hit detection checks range, facing arc, and vertical body overlap on the host for melee; projectiles check horizontal reach and a posture table for the caster at launch and the target at contact. The melee vertical check lets crouched targets pass under the airborne spin while standing targets are still hit. Blue uses per-stage `damage`, `range`, and `hit_arc_degrees`; the spin uses a 360° arc.
 - Health bars, stamina bars, scores, round number, and round result are in the HUD.
 - First to two rounds wins. Health and positions reset between rounds.
 - `R` requests a rematch after match end; the host performs the reset.
-- Client movement and facing are interpolated from host snapshots. Attack phase state, stamina, status timers, and projectiles also ride in snapshots; clients animate weapons locally and extrapolate projectile visuals between 20 Hz updates.
+- Client movement and facing are interpolated from host snapshots. Attack phase state, stamina, status timers, projectile kind/empowered state, and projectiles ride in the main snapshot; a second 20 Hz `_apply_skill_state` packet carries slot-2 animation, guard state/timers, cooldown, off-hand lock, and passive state. Clients animate weapons locally and extrapolate projectile visuals between updates.
 - Combat feedback: landed hits trigger a victim flash/recoil, impact VFX and a procedural SFX, a short hit-stop, and camera shake. Stun and knock-up targets show a colored countdown label above the head. Details are below.
 - Third-person camera follows the controlled character. Mouse movement rotates yaw/pitch; character facing and attack direction follow camera yaw.
 - `WASD` is camera-relative.
 - `LMB` attacks. `SPACE` normally jumps (Blue 1.5 m, Red 0.9 m from data). For the mage, the whole cast sequence owns `SPACE` as its backstep input until it returns to idle.
+- `Q` uses slot 2; hold `E` guards while eligible. Blue's Q locks slots 1/3 until the thrown short sword returns; Red's E guard reflects orbs only on a perfect parry.
 - `RMB` dodges in the direction of the held WASD keys (backward if no direction is held). Blue dodges 1.0 m and Red dodges 2.0 m over 0.2 s; the dodge is invincible for the duration and consumes 3 stamina. It cancels the current attack; with less than 3 stamina nothing happens.
 - `SHIFT` is a toggle, not a hold:
   - Grounded: toggles crouch. Upper bound drops by half (0.90); movement speed becomes 2/3.
@@ -92,17 +97,16 @@ The orb hit check is posture-gated, not a vertical capsule overlap. The caster's
 
 ### Combat feedback
 
-- Every landed hit is presented independently on both machines. The host triggers feedback directly from its melee and projectile hit paths; the client infers hits from health decreases in consecutive snapshots. Hit feedback itself adds no field or RPC; protocol 10 adds the stamina snapshot field and dodge request RPC for the new dodge system.
+- Every landed hit is presented independently on both machines. The host triggers feedback directly from its melee and projectile hit paths; the client infers hits from health decreases in consecutive snapshots. Hit feedback itself adds no field or RPC; protocol 10 added the stamina snapshot field and dodge request RPC, and protocol 11 adds the skill-state packet and the held guard input field.
 - Victim feedback: the capsule flashes white for 0.14 s and recoils 0.16 m / tilts 6° away from the impact over 0.2 s. An additive expanding flash, emissive particle sparks, and a brief point light appear at body height. A short impact sound plays from a three-voice pool; the audio is synthesized at runtime and no audio file is shipped.
 - Camera feedback: the local player's camera receives a light 0.20 s shake when that player lands a hit and a stronger shake when that player takes one.
 - Hit-stop: the host freezes authoritative simulation for 0.06 s after a hit while continuing to broadcast snapshots. A client freezes position interpolation, attack animation, and projectile extrapolation for 0.06 s when its damage detection triggers. Both sides use a local timer, so start times can differ by snapshot latency.
-- Status prompts: stun and knock-up display a colored billboard label above the target with the remaining time; both active statuses use separate lines. The label hides when the timers end.
+- Status prompts: stun and knock-up display a colored billboard label above the target with the remaining time; both active statuses use separate lines. The same label also shows `GUARDING`, `GUARD HIT`, and `PARRY!` for guard state. The label hides when the timers end.
 - Round changes, rematch, leave, and round resets clear transient hit effects, feedback timers, and status labels.
 
 ## Not in this spike
 
-- Guard / defense modules.
-- Skill slots 2 and 3 and passive effects.
+- Formal skeletal character models and skeletal animations for any of the three slots, guards, or passives; the current slots use procedural capsule/box poses.
 - A full HUD panel for status effects; only the in-world countdown label and control lock exist.
 - A dodge animation, afterimage, or visible invulnerability indicator; the dodge currently shows only the fast displacement and stamina change.
 - Weapon trails, attack-specific VFX/SFX beyond the generic hit feedback, or body/arm animation.
@@ -119,6 +123,8 @@ The orb hit check is posture-gated, not a vertical capsule overlap. The caster's
 - `WASD` — move relative to the camera
 - Mouse — rotate the third-person camera
 - Left mouse button — attack (blue: ground combo; while tucked in the air: spin; red: raise staff / fire orb on the ground or in the air)
+- `Q` — slot 2 (blue: returning short sword; red: crescent sweep)
+- Hold `E` — guard (front-facing, stamina-gated; release or dodge cancels; blue parries/pushes, red reflects orbs)
 - Right mouse button — dodge in the held WASD direction (Blue 1.0 m / Red 2.0 m, 0.2 s invincible, costs 3 stamina; cancels the current attack)
 - Attacks no longer block normal movement; Blue can jump during an attack. The mage's Space is still its backstep input during a cast.
 - `SPACE` — jump (Blue 1.5 m, Red 0.9 m); for the mage, the cast sequence owns Space as the backward dash follow-up until idle
@@ -138,7 +144,7 @@ godot --path . -- --host --port=7780
 godot --path . -- --join=127.0.0.1 --port=7780
 ```
 
-Both sides use `WASD`; LMB attacks; RMB dodges. As the blue host, click once to start stage 1 (it lunges 1 m forward), click again during the swing or the hold window to chain, and let the hold expire after the first or second stage to see the sword sheathe. You can keep moving and jump during the combo; the attack continues after the jump. Jump, press `SHIFT` while airborne to tuck, then LMB to see the aerial spin. The spin ends with Blue standing, and a crouched mage can duck under it while a standing mage is hit. The third stage knocks the mage up; an active air spin can reflect an incoming orb. As the red client, click LMB to cast and aim the orb by facing the host with the mouse. The orb uses the posture table: try crouching while casting against a crouched Blue, standing while casting against a crouched Blue, and jumping then casting against standing and jumping Blue (tuck the target in the air to test the difference). Press `SPACE` during startup/active/hold to queue or trigger the 3 m backward dash follow-up, and let the window expire to see the staff lower. Ordinary movement is allowed during the cast; Space remains the backstep input during the cast. Right-click while holding `WASD` to dodge (Blue 1 m, Red 2 m), and watch the stamina bars.
+Both sides use `WASD`; LMB attacks; RMB dodges. As the blue host, click once to start stage 1 (it lunges 1 m forward), click again during the swing or the hold window to chain, and let the hold expire after the first or second stage to see the sword sheathe. You can keep moving and jump during the combo; the attack continues after the jump. Jump, press `SHIFT` while airborne to tuck, then LMB to see the aerial spin. The spin ends with Blue standing, and a crouched mage can duck under it while a standing mage is hit. The third stage knocks the mage up; an active air spin can reflect an incoming orb. Press `Q` to throw the left short sword; it returns after hitting or reaching its maximum range, and slots 1/3 are locked while it is away. Hold `E` to cross-guard; a short press into an incoming attack can perfect-parry it, while holding drains stamina until it breaks. As the red client, click LMB to cast and aim the orb by facing the host with the mouse. The orb uses the posture table: try crouching while casting against a crouched Blue, standing while casting against a crouched Blue, and jumping then casting against standing and jumping Blue (tuck the target in the air to test the difference). Press `SPACE` during startup/active/hold to queue or trigger the 3 m backward dash follow-up, and let the window expire to see the staff lower. Ordinary movement is allowed during the cast; Space remains the backstep input during the cast. Press `Q` for the crescent sweep; hold `E` for the moon-mirror guard (a perfect parry reflects a staff orb). Completing the backdash charges the next orb. Right-click while holding `WASD` to dodge (Blue 1 m, Red 2 m), and watch the stamina bars.
 
 ## Automated duel test
 
@@ -183,6 +189,14 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=4.5
 | `--test-blue=dodge` | Two dodges with a passive client; logs 1.0 m movement, stamina costs, 1/s regen, and a blocked third dodge below 3 stamina |
 | `--test-blue=dodge-orb` | Blue dodges through a client orb; pair with `--test-red=orb`; health must remain 100 |
 | `--test-blue=reflect` | Blue spins while a paired client fires an orb; pair with client `--test-red=reflect-shot` |
+| `--test-blue=boomerang` | Q throw at an idle client: 14 + 8 damage, Wind stacks, and a rejected slot-1 request while the sword is away; pair with `--test-crouch` for the height dodge |
+| `--test-blue=guard-orb` | Hold guard; pair with client `--test-red=orb` for a normal 3-damage block and no stun |
+| `--test-blue=guard-parry` | Time guard to the incoming orb; pair with client `--test-red=orb` for no damage and a 0.5 s caster stun / 0.6 m push |
+| `--test-blue=guard-back` | Hold guard while facing away from an incoming orb; pair with client `--test-red=orb` to check the front-only rule |
+| `--test-blue=guard-break` | Start at 1.5 stamina, hold guard, and observe the 0.8 s break at zero |
+| `--test-blue=reflect-guard` | Pair with client `--test-red=guard-late`; a synthetic blue-owned orb is parried and reflected by the red moon-mirror guard |
+| `--test-blue=wind-speed` | Measure the Wind move-speed and cooldown tick bonus after a two-hit boomerang |
+| `--test-blue=close` | Move into range and wait; pair with client `--test-red=sweep` for the sweep hit and knockback |
 
 ## Red mage scenarios
 
@@ -207,10 +221,14 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --test-red=orb --net-l
 | `--test-red=move-cast` | Hold movement input during the cast; client position changes while the cast continues |
 | `--test-red=dodge` | Send a client dodge request; the host applies 2.0 m and the client sees stamina drop |
 | `--test-red=reflect-shot` | Fire one orb for host `--test-blue=reflect` |
+| `--test-red=guard` | Hold guard; pair with host `--test-blue=boomerang` for the frontal block and deflected sword |
+| `--test-red=guard-late` | Delay guard by 0.5 s; pair with host `--test-blue=reflect-guard` for the reflection test |
+| `--test-red=sweep` | Use Q against the approaching host; pair with host `--test-blue=close` |
+| `--test-red=empowered` | Dash to charge Moon, then fire a second orb; host logs 15.6 damage and 0.7 s stun |
 
 Existing stance flags remain available: `--test-crouch`, `--test-jump`, `--test-tuck`, `--test-tuck-cancel`, plus `--test-input=<x>,<z>`, `--test-protocol=<n>`, and `--test-version=<s>`. They can be combined with the red orb scenarios to choose the caster posture (`--test-crouch --test-red=orb`, `--test-jump --test-red=orb-air`, `--test-tuck --test-red=orb-air`). `--net-log` prints network, hit, stance, status, projectile, and weapon logs; orb logs include `caster=`, `target_stance=`, and `allowed=` at contact.
 
-## Smoke-test evidence (2026-12-16, protocol 10 / game 0.11.0)
+## Smoke-test evidence (2026-12-16, protocol 10 / game 0.11.0, earlier revision)
 
 Two headless processes over loopback unless noted:
 
@@ -234,6 +252,15 @@ Two headless processes over loopback unless noted:
 
 The user reported the 0.9 build played fine; the posture-rule and dodge-distance changes in 0.11 still need a manual playtest. No two-machine LAN combat test has been recorded yet for protocols 5 through 10.
 
+### Action-module smoke evidence (protocol 11 / game 0.12.0)
+
+- `tools/validate_characters.py`: both packages pass (`blue_warrior` 80/100, `red_mage` 80/100). The packages are now Blue 0.7.0 and Red 0.6.0.
+- `--headless --editor --quit` loads the project with no script errors; the main scene starts headlessly without errors.
+- Blue: `boomerang` hits for 14 + 8, logs a blocked slot-1 request with `reason=weapon_away`, and reaches 2 Wind stacks; with `--test-crouch` on the client the 1.15 m high projectile misses and the target stays at 130 HP. `guard-orb` + `orb` takes 3 damage with no stun; `guard-parry` + `orb` takes no damage, stuns the red caster for 0.5 s, pushes 0.6 m, and grants a Wind stack; `guard-back` + `orb` takes the full 12 and a stun; `guard-break` breaks at 0 stamina into a 0.8 s stun; `reflect-guard` + `guard-late` reflects the synthetic orb and returns 12 damage/stun to Blue; `wind-speed` confirms the two-stack move/cooldown bonus; `close` + `sweep` takes 18, stun 0.4 s, and 1.5 m knockback.
+- Red: `guard` + `boomerang` blocks at 14 x 0.2 and the deflected sword returns without a second hit; `sweep` hits for 18 with stun and knockback; `empowered` grants the Moon timer and the next orb logs 15.6 damage and 0.7 s stun at the host.
+- Regression: `combo`, `air-spin`, `knockup`, `reflect` + `reflect-shot`, and `dash-buffer` still run. `knockup` leaves 3 Wind stacks; `dash-buffer` also grants Moonlight. The 45 s auto-duel cross-check completed Host 2-0, auto-rematched, and started another match; both processes had empty stderr, no MTU warnings, and no script errors.
+- Version checks: a client advertising protocol 10 and a client advertising game 0.11.0 were both rejected with `host has protocol 11 / game 0.12.0`. See the final validation record in [PROJECT_STATE.md](../PROJECT_STATE.md).
+
 ## Next step
 
-Current focus has moved to character modeling (Blender). The two-machine LAN test, final balancing, and remaining skill slots for the grey-box prototypes are deferred until the skeletal character models are ready.
+Current focus is still character modeling (Blender). The two-machine LAN test and final balancing remain deferred; slots 2-3, guards, and passives are now implemented in the grey-box prototype. Formal skeletal animations still wait for accepted models/rigs.

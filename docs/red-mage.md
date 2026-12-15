@@ -1,6 +1,6 @@
 # Red Mage staff prototype
 
-Status: implemented on 2026-12-16 in game version `0.11.0` (protocol `10`). The client plays the red `red_mage` package. The host is [Blue Warrior](blue-warrior.md). Package version: `0.4.0`.
+Status: implemented on 2026-12-16 in game version `0.12.0` (protocol `11`). The client plays the red `red_mage` package. The host is [Blue Warrior](blue-warrior.md). Package version: `0.6.0`. Slots 1-3, the moon-mirror guard, and the Moonlight charge passive are implemented on the grey-box player; formal skeletal animation and model integration are still pending.
 
 ## Weapon and cast
 
@@ -56,9 +56,30 @@ All values below are provisional unless the user specified them (0.5 s follow-up
 - Blue Warrior's active air spin can return any projectile whose owner is not Blue Warrior when it enters the spin's reflection radius (see [blue-warrior.md](blue-warrior.md)).
 - The orb keeps its damage, stun, launch posture, reverses velocity exactly, changes owner, and resets its lifetime. It can therefore hit and stun the mage; the target-posture row then applies to the mage using the original launch posture.
 
+## Slot 2 — crescent sweep (Q)
+
+- Q starts a 0.14 s startup, 0.18 s active, 0.30 s recovery crescent sweep with a 4 s cooldown. It is usable on the ground or in the air, and movement/falling continue during it. Because only one active slot action can run at a time, Space during a sweep is a normal jump.
+- It hits the opponent once per cast within 2.3 m and a 150-degree frontal arc, using the same vertical body-overlap rule as the other melee attacks. It deals 18 damage, applies 0.4 s stun, and pushes the target 1.5 m horizontally away from the mage over 0.2 s (arena-clamped). Q cannot re-enter the sweep while it is active or cooling down.
+- A normal front guard reduces the sweep damage by the guard's multiplier and skips both the stun and the knockback. A perfect guard negates it and stuns/pushes the mage.
+- The grey-box pose pulls the staff to the rear side during startup, sweeps it horizontally through the front during active, and returns it to the idle pose during recovery.
+
+## Slot 3 — moon-mirror guard (hold E)
+
+- Hold E on the ground with no active slot action to raise the moon-mirror barrier. Starting costs 1 stamina; holding drains 0.5 stamina/s and suppresses normal stamina regeneration (net 0.5/s). At 0 stamina the guard breaks into 0.8 s stun. Holding E through a forced cancellation does not re-enter until E is released.
+- Front attacks are reduced to x0.2 and cannot apply stun or knock-up; back attacks are unaffected. Front is a 180-degree half-plane around the mage's facing. Guarding multiplies move speed by 0.55, allows turning, and prevents attacks, casting, the 3 m backdash, and jumping. It is ground-only. Releasing E or dodging cancels it.
+- The perfect-parry window is 0.2 s. It negates damage and costs no extra stamina. A melee attacker is stunned for 0.4 s and pushed up to 1.0 m. A staff orb is reflected instead: ownership changes to the mage, velocity is reversed, lifetime is reset, and speed/damage/on-hit effect/launch posture are preserved. A normal guard destroys a front staff orb and takes the reduced damage.
+- Reflection is intentionally limited to staff orbs. Blue's returning short sword is a physical projectile; a red guard can block or parry it but cannot take ownership or reflect it. A perfect parry of the short sword instead stuns/pushes Blue, who immediately recalls the sword.
+- Blue's cross-guard can perfect-parry an orb but does not reflect it: the orb is destroyed and its caster is stunned/pushed. The barrier is drawn as a translucent blue disc in front of the capsule; the overhead label shows `GUARDING`, `GUARD HIT`, or `PARRY!`.
+
+## Passive — Moonlight charge
+
+- Completing the post-cast backward dash grants Moonlight for 4 s. The charge is not stackable; re-triggering refreshes the 4 s duration. Interrupting the dash before it finishes (stun, knock-up, dodge) does not grant it.
+- The next orb consumes the charge when it is launched (at active start), not when the cast began. That orb deals x1.3 damage (12 -> 15.6) and applies 0.2 s extra stun (0.5 -> 0.7). The charge is consumed even if the orb misses, and is not consumed if the cast is interrupted before the orb launches.
+- The HUD shows the remaining Moon charge; the empowered orb is slightly larger and brighter.
+
 ## Data
 
-The package is [content/characters/red_mage/character.json](../content/characters/red_mage/character.json). Slot 1 points at module `mage_staff` with `"kind": "staff_cast"`.
+The package is [content/characters/red_mage/character.json](../content/characters/red_mage/character.json) (0.6.0). Slot 1 points at `mage_staff` (`staff_cast`), slot 2 at `staff_sweep` (`staff_sweep`), slot 3 at `guard` (`guard`), and the passive is `moonlight_charge` (`empowered_cast`).
 
 Relevant `stats`: `max_health` 130, `height` 1.8, `move_speed` 4.5, `jump_height` 0.9, `max_stamina` 6, `stamina_regen` 1.0, `dodge_distance` 2.0. Dodge duration, invulnerability, and stamina cost are global mechanics.
 
@@ -68,10 +89,13 @@ Free-form `params` keys read by the combat code:
 - `cast`: `startup`, `active`, `raise`, `lower_duration`, and `projectile`.
   - `projectile`: `speed`, `radius`, `damage`, `lifetime`, `color`, `emission_energy`, and `on_hit: {status, duration}`.
 - `followup`: `window`, `dash_distance`, and `dash_duration`.
+- Slot 2: `startup`, `active`, `recovery`, `damage`, `range`, `hit_arc_degrees`, `knockback_distance`, `knockback_duration`, and `on_hit`.
+- Guard: `damage_multiplier`, `stamina_cost`, `hold_drain_per_second`, `move_speed_multiplier`, `parry_window`, `parry_stun`, `parry_knockback_distance`, and `reflect_projectiles`. The engine enforces the front check, stamina hold drain/break, and orb-only reflection.
+- Passive: `trigger`, `duration`, `damage_multiplier`, `stun_bonus`, and `applies_to`.
 
 The orb's current height is derived from the staff's raised center (idle center y + `raise`) plus the player's world y (so an airborne cast launches higher in world space), so changing the weapon or raise height changes the launch height. The launch horizontal position is the staff's local x/z plus a 0.2 m forward offset, transformed by the caster's facing. The posture rule, not this height, decides hits.
 
-Validation uses the v0.1 package envelope; the validator does not inspect these free-form `staff_cast` parameters.
+Validation uses the v0.1 package envelope; the validator does not yet inspect the parameter types of the implemented module kinds.
 
 ## Test scenarios
 
@@ -96,15 +120,19 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --test-red=orb --net-l
 | `--test-red=dodge` | Sends a dodge request over the RPC path; the host applies 2.0 m and the client's stamina updates. |
 | `--test-red=air-cast` | Jumps, then casts in the air; the orb is fired and the test checks a standing target. |
 | `--test-red=reflect-shot` | Aims and fires once for use with host `--test-blue=reflect`. |
+| `--test-red=guard` | Holds guard from the start; pair with host `--test-blue=boomerang` for a frontal guard block (14 x 0.2) and a deflected, non-returning sword. |
+| `--test-red=guard-late` | Waits 0.5 s before holding guard; pair with host `--test-blue=reflect-guard` for the synthetic orb-reflection test. |
+| `--test-red=sweep` | Waits for the host to approach, sends Q, and verifies the 18-damage crescent hit, 0.4 s stun, and 1.5 m knockback; pair with host `--test-blue=close`. |
+| `--test-red=empowered` | Casts, dashes back, waits for the Moon charge, then casts again; the host log should show 15.6 damage and 0.7 s stun on the second orb. |
 
 Blue-side tests are listed in [blue-warrior.md](blue-warrior.md). Existing stance flags (`--test-crouch`, `--test-jump`, `--test-tuck`, `--test-tuck-cancel`) remain valid and can be combined with `--test-red=orb` / `orb-air` to select the caster posture. Host target-posture tests are `--test-blue=crouch-orb`, `jump-orb`, and `tuck-orb`.
 
 ## Current limits
 
-- Capsule body with a box staff; no arm/hand animation, cast pose for the body, orb trail, or cast-specific SFX (generic hit VFX and a procedural hit sound exist).
+- Capsule body with a box staff and procedural staff/sweep/guard poses. There is no skeletal body animation, orb trail, or cast-specific SFX yet (generic hit VFX and a procedural hit sound exist).
 - Stun/knock-up show an overhead countdown label, forced posture, and inaction; there is no further status HUD or unique status VFX yet.
-- No local prediction for the client's own cast; animation comes from host snapshots.
+- No local prediction for the client's own cast or skills; poses advance from host snapshots.
 - Orbs do not collide with other projectiles, walls, or terrain. They respect arena bounds, lifetime, horizontal target overlap, and the posture hit table; vertical height is not part of the hit check, so a high-launch orb can still hit a standing target. Crouched casts keep the 1.2 m raised-staff visual origin.
-- Only one attack skill is wired; the guard module in the package is data only and its `stamina_cost` still uses the old 100-point scale.
+- All three slots, the guard, and Moonlight charge are wired on the grey-box player. Guarding suppresses normal stamina regeneration and applies the data hold drain as a net drain. The formal red mage/staff package (50,000 / 9,000 triangles, Godot 4.8 verification PASS) still lives outside this repository and has not been licensed or imported.
 - Dodge distance is per-character `stats.dodge_distance`; duration, invulnerability, and stamina cost are globals. There is no dedicated dodge or invulnerability VFX yet; stamina bars are in the HUD.
-- Two-machine LAN testing with protocol `10` is still pending.
+- Two-machine LAN testing with protocol `11` / game `0.12.0` is still pending.

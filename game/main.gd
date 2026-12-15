@@ -19,6 +19,12 @@ const DEFAULT_STAMINA_REGEN := 1.0
 const DEFAULT_DODGE_DISTANCE := 0.5
 const DODGE_DURATION := 0.2
 const DODGE_STAMINA_COST := 3.0
+const KNOCKBACK_DURATION_DEFAULT := 0.2
+const GUARD_BREAK_STUN := 0.8
+const GUARD_HIT_FEEDBACK_TIME := 0.15
+const GUARD_PARRY_FEEDBACK_TIME := 0.20
+const BOOMERANG_CATCH_DISTANCE := 0.55
+const BOOMERANG_FALLBACK_LIFETIME := 6.0
 const GRAVITY := 20.0
 const GROUND_Y := 0.0
 const BODY_RADIUS := 0.4
@@ -65,10 +71,13 @@ var jump_pressed: bool = false
 var stance_toggle_pressed: bool = false
 var local_attack_queued: bool = false
 var remote_attack_queued: bool = false
+var local_skill2_queued: bool = false
+var remote_skill2_queued: bool = false
 var local_dodge_queued: bool = false
 var local_dodge_direction: Vector2 = Vector2.ZERO
 var remote_dodge_queued: bool = false
 var remote_dodge_direction: Vector2 = Vector2.ZERO
+var remote_guard_held: bool = false
 var snapshot_accumulator: float = 0.0
 var player_root: Node3D
 var projectiles_root: Node3D
@@ -111,6 +120,8 @@ var host_stamina_label: Label
 var client_stamina_label: Label
 var host_stamina_bar: ProgressBar
 var client_stamina_bar: ProgressBar
+var host_skill_label: Label
+var client_skill_label: Label
 var result_label: Label
 
 var auto_host: bool = false
@@ -129,6 +140,8 @@ var test_jump: bool = false
 var test_crouch: bool = false
 var test_tuck: bool = false
 var test_tuck_cancel: bool = false
+var test_guard_override: bool = false
+var test_guard_held: bool = false
 var blue_test_scenario: String = ""
 var red_test_scenario: String = ""
 var net_log: bool = false
@@ -428,7 +441,7 @@ func _setup_ui() -> void:
 	content.add_child(status_label)
 
 	var help_label := Label.new()
-	help_label.text = "WASD move. Mouse look. LMB attack. RMB dodge in the held WASD direction (Blue 1.0m / Red 2.0m, 0.2s invincible, costs 3 stamina; max 6, +1/s; interrupts the current attack). SPACE jump. SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue sword: LMB chains three ground slashes (first slash lunges 1m); LMB while tucked in the air spins and reflects projectiles. Blue normal ground attacks are blocked while airborne. Attacks no longer stop ordinary movement; Blue can jump during attacks.\nRed mage: LMB fires an orb (also while airborne; the mage's own leg tuck is ignored by the hit rule). Posture rule at launch/hit: crouch-cast hits crouched, standing, air-untucked; stand-cast hits standing, air-untucked; air-cast hits standing, air any tuck. SPACE during the 0.5s post-cast window dashes back 3m (the cast still owns SPACE as its dash input)."
+	help_label.text = "WASD move. Mouse look. LMB attack. Q slot 2. Hold E to guard. RMB dodge in the held WASD direction (Blue 1.0m / Red 2.0m, 0.2s invincible, costs 3 stamina; max 6, +1/s; interrupts the current attack). SPACE jump. SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue: LMB chains three ground slashes (first slash lunges 1m); LMB while tucked in the air spins and reflects projectiles. Q throws the left short sword; it returns to Blue after hitting or reaching 8.5m. While the sword is away, slots 1 and 3 are locked. Hold E to cross-guard: front damage x0.25, melee perfect parry stuns and pushes the attacker. Wind passive: each different move that lands (combo stages, air spin, boomerang out/return, perfect parry) grants a 3s stack; each stack gives +5% move speed and cooldown recovery (max 3).\nRed: LMB fires an orb (also while airborne); the orb uses the launch/hit posture table. SPACE during the 0.5s post-cast window dashes back 3m. Q performs a 150-degree crescent sweep (18 damage, 0.4s stun, 1.5m knockback, 4s cooldown). Hold E to raise the moon-mirror shield: front damage x0.2 and it reflects staff orbs during the 0.2s perfect-parry window (normal guard destroys them). Both guards cost 1 stamina at start, drain while held, and break at 0 stamina. Moon passive: completing the backdash charges the next orb (x1.3 damage, +0.2s stun, 4s window)."
 	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_label.add_theme_font_size_override("font_size", 11)
 	help_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.86))
@@ -476,6 +489,8 @@ func _setup_match_ui() -> void:
 	content.add_child(host_stamina_label)
 	host_stamina_bar = _make_health_bar(Color(0.95, 0.78, 0.30))
 	content.add_child(host_stamina_bar)
+	host_skill_label = _make_skill_status_label()
+	content.add_child(host_skill_label)
 
 	client_health_label = Label.new()
 	client_health_label.text = "Client"
@@ -488,6 +503,8 @@ func _setup_match_ui() -> void:
 	content.add_child(client_stamina_label)
 	client_stamina_bar = _make_health_bar(Color(0.95, 0.78, 0.30))
 	content.add_child(client_stamina_bar)
+	client_skill_label = _make_skill_status_label()
+	content.add_child(client_skill_label)
 
 	result_label = Label.new()
 	result_label.text = ""
@@ -495,6 +512,14 @@ func _setup_match_ui() -> void:
 	result_label.add_theme_font_size_override("font_size", 12)
 	result_label.add_theme_color_override("font_color", Color(0.82, 0.86, 0.96))
 	content.add_child(result_label)
+
+
+func _make_skill_status_label() -> Label:
+	var label := Label.new()
+	label.text = "Q ready"
+	label.add_theme_font_size_override("font_size", 11)
+	label.add_theme_color_override("font_color", Color(0.72, 0.78, 0.92))
+	return label
 
 
 func _make_health_bar(color: Color) -> ProgressBar:
@@ -525,9 +550,11 @@ func _connect_network_signals() -> void:
 	network.remote_jump_received.connect(_on_remote_jump_received)
 	network.remote_stance_toggle_received.connect(_on_remote_stance_toggle_received)
 	network.remote_attack_received.connect(_on_remote_attack_received)
+	network.remote_skill2_received.connect(_on_remote_skill2_received)
 	network.remote_dodge_received.connect(_on_remote_dodge_received)
 	network.remote_rematch_received.connect(_on_remote_rematch_received)
 	network.remote_state_received.connect(_on_remote_state_received)
+	network.remote_skill_state_received.connect(_on_remote_skill_state_received)
 
 
 func _on_host_pressed() -> void:
@@ -638,6 +665,8 @@ func _on_peer_left(peer_id: int) -> void:
 	remote_yaw = 0.0
 	remote_jump_pressed = false
 	remote_stance_toggle_pressed = false
+	remote_guard_held = false
+	remote_skill2_queued = false
 	_host_start_match()
 	_set_status("Client left. Waiting for another client...")
 	_update_match_ui()
@@ -674,6 +703,7 @@ func _on_remote_input_received(input: Dictionary) -> void:
 	if move_value is Vector2:
 		remote_move = (move_value as Vector2).limit_length(1.0)
 	remote_yaw = wrapf(float(input.get("yaw", 0.0)), -PI, PI)
+	remote_guard_held = bool(input.get("guard_held", false))
 
 
 func _on_remote_jump_received() -> void:
@@ -696,6 +726,11 @@ func _on_remote_attack_received() -> void:
 		remote_attack_queued = true
 
 
+func _on_remote_skill2_received() -> void:
+	if role == "host":
+		remote_skill2_queued = true
+
+
 func _on_remote_dodge_received(direction: Vector2) -> void:
 	if role == "host":
 		remote_dodge_queued = true
@@ -705,6 +740,35 @@ func _on_remote_dodge_received(direction: Vector2) -> void:
 func _on_remote_rematch_received() -> void:
 	if role == "host" and match_over:
 		_host_start_match()
+
+
+func _on_remote_skill_state_received(skill_snapshot: Dictionary) -> void:
+	if role != "client":
+		return
+	if int(skill_snapshot.get("round", round_number)) != round_number:
+		return
+	var player_payload_value: Variant = skill_snapshot.get("players", {})
+	if not (player_payload_value is Dictionary):
+		return
+	var player_payload: Dictionary = player_payload_value
+	for peer_id in player_payload:
+		if not player_states.has(peer_id):
+			continue
+		var info_value: Variant = player_payload[peer_id]
+		if not (info_value is Dictionary):
+			continue
+		var info: Dictionary = info_value
+		var state: Dictionary = player_states[peer_id]
+		_apply_remote_skill_animation(peer_id, info.get("skill_anim", {}))
+		_apply_remote_guard(peer_id, info.get("guard", {}))
+		state.weapon_away = bool(info.get("weapon_away", false))
+		var slot2: Dictionary = state.get("slot2", {})
+		if not slot2.is_empty():
+			slot2.cooldown = float(info.get("cooldown2", slot2.get("cooldown", 0.0)))
+		var passive := _passive_state(state)
+		if not passive.is_empty():
+			passive.stacks = int(info.get("passive_stacks", passive.get("stacks", 0)))
+			passive.timer = float(info.get("passive_timer", passive.get("timer", 0.0)))
 
 
 func _on_remote_state_received(snapshot: Dictionary) -> void:
@@ -832,10 +896,13 @@ func _reset_match_fields() -> void:
 	stance_toggle_pressed = false
 	local_attack_queued = false
 	remote_attack_queued = false
+	local_skill2_queued = false
+	remote_skill2_queued = false
 	local_dodge_queued = false
 	local_dodge_direction = Vector2.ZERO
 	remote_dodge_queued = false
 	remote_dodge_direction = Vector2.ZERO
+	remote_guard_held = false
 	snapshot_accumulator = 0.0
 	auto_duel_attack_accum = 0.0
 	_reset_combat_feedback()
@@ -871,6 +938,8 @@ func _host_reset_match_fields() -> void:
 	stance_toggle_pressed = false
 	local_attack_queued = false
 	remote_attack_queued = false
+	local_skill2_queued = false
+	remote_skill2_queued = false
 	local_dodge_queued = false
 	local_dodge_direction = Vector2.ZERO
 	remote_dodge_queued = false
@@ -891,6 +960,9 @@ func _host_reset_round_state() -> void:
 		var state: Dictionary = player_states[peer_id]
 		state.health = state.max_health
 		state.attack = _make_attack_state(state.character)
+		state.slot2 = _make_slot2_state(state.character)
+		state.guard = _make_guard_state(state.character)
+		state.passive = _make_passive_state(state.character)
 		state.crouching = false
 		state.tucking = false
 		state.current_height = state.standing_height
@@ -908,6 +980,13 @@ func _host_reset_round_state() -> void:
 		state.knockup_duration = 0.0
 		state.knockup_start_y = 0.0
 		state.knockup_launch_velocity = 0.0
+		state.knockback_timer = 0.0
+		state.knockback_elapsed = 0.0
+		state.knockback_duration = 0.0
+		state.knockback_start = Vector3.ZERO
+		state.knockback_end = Vector3.ZERO
+		state.guard_suppressed = false
+		state.weapon_away = false
 		if players.has(peer_id):
 			var node: Node3D = players[peer_id]
 			node.position = _spawn_position(peer_id)
@@ -975,6 +1054,76 @@ func _make_attack_state(character: Dictionary) -> Dictionary:
 		"did_hit": false,
 		"params": params,
 		"skill": skill,
+		"module": module
+	}
+
+
+func _make_slot2_state(character: Dictionary) -> Dictionary:
+	var binding := CharacterData.get_skill_binding(character, 2)
+	var skill: Dictionary = binding.get("skill", {})
+	var module: Dictionary = binding.get("module", {})
+	var kind := str(module.get("kind", ""))
+	if kind != "boomerang_blade" and kind != "staff_sweep":
+		return {}
+	var params: Dictionary = {}
+	var params_value: Variant = module.get("params", {})
+	if params_value is Dictionary:
+		params = params_value
+	return {
+		"mode": kind,
+		"action": "idle",
+		"phase": "idle",
+		"stage": 0,
+		"timer": 0.0,
+		"phase_elapsed": 0.0,
+		"phase_duration": 0.0,
+		"cooldown": 0.0,
+		"cooldown_duration": maxf(float(skill.get("cooldown", 0.0)), 0.0),
+		"did_hit": false,
+		"projectile_id": 0,
+		"params": params,
+		"skill": skill,
+		"module": module
+	}
+
+
+func _make_guard_state(character: Dictionary) -> Dictionary:
+	var binding := CharacterData.get_skill_binding(character, 3)
+	var skill: Dictionary = binding.get("skill", {})
+	var module: Dictionary = binding.get("module", {})
+	if str(module.get("kind", "")) != "guard":
+		return {}
+	var params: Dictionary = {}
+	var params_value: Variant = module.get("params", {})
+	if params_value is Dictionary:
+		params = params_value
+	return {
+		"mode": "guard",
+		"active": false,
+		"elapsed": 0.0,
+		"hit_timer": 0.0,
+		"parry_timer": 0.0,
+		"params": params,
+		"skill": skill,
+		"module": module
+	}
+
+
+func _make_passive_state(character: Dictionary) -> Dictionary:
+	var module := CharacterData.get_passive(character)
+	if module.is_empty():
+		return {"id": "", "kind": "", "params": {}, "stacks": 0, "timer": 0.0, "sources": {}}
+	var params: Dictionary = {}
+	var params_value: Variant = module.get("params", {})
+	if params_value is Dictionary:
+		params = params_value
+	return {
+		"id": str(module.get("id", "")),
+		"kind": str(module.get("kind", "")),
+		"params": params,
+		"stacks": 0,
+		"timer": 0.0,
+		"sources": {},
 		"module": module
 	}
 
@@ -1062,6 +1211,10 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	if not weapon_info.is_empty():
 		# The weapon shows facing; the grey-box white marker would clutter the swing.
 		marker.visible = false
+	var offhand_info := {}
+	if character_id == CHARACTER_HOST:
+		offhand_info = _build_offhand_weapon_visual(visual_root, character)
+	var guard_visual_info := _build_guard_visual(visual_root, character_id, standing_height)
 
 	player_root.add_child(player)
 	players[peer_id] = player
@@ -1077,7 +1230,13 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"label": label,
 		"status_label": status_label,
 		"weapon_pivot": weapon_info.get("pivot"),
-		"weapon_data": weapon_info.get("data", {})
+		"weapon_data": weapon_info.get("data", {}),
+		"offhand_pivot": offhand_info.get("pivot"),
+		"offhand_data": offhand_info.get("data", {}),
+		"offhand_instance": offhand_info.get("mesh"),
+		"guard_visual": guard_visual_info.get("root"),
+		"guard_material": guard_visual_info.get("material"),
+		"guard_color": guard_visual_info.get("color", Color(0.72, 0.84, 1.0))
 	}
 	target_positions[peer_id] = player.position
 	target_rotations[peer_id] = player.rotation.y
@@ -1114,8 +1273,18 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"dodge_duration": 0.0,
 		"dodge_start": Vector3.ZERO,
 		"dodge_end": Vector3.ZERO,
+		"knockback_timer": 0.0,
+		"knockback_elapsed": 0.0,
+		"knockback_duration": 0.0,
+		"knockback_start": Vector3.ZERO,
+		"knockback_end": Vector3.ZERO,
+		"guard_suppressed": false,
+		"weapon_away": false,
 		"score": 0,
-		"attack": attack_state
+		"attack": attack_state,
+		"slot2": _make_slot2_state(character),
+		"guard": _make_guard_state(character),
+		"passive": _make_passive_state(character)
 	}
 	_update_player_visual(peer_id)
 	if net_log:
@@ -1221,6 +1390,12 @@ func _spawn_hit_effect(impact_position: Vector3, damage: float, source: String) 
 	var color := Color(1.0, 0.90, 0.62)
 	if source == "projectile":
 		color = Color(1.0, 0.58, 0.25)
+	elif source == "boomerang":
+		color = Color(0.72, 0.86, 1.0)
+	elif source == "guard":
+		color = Color(0.55, 0.78, 1.0)
+	elif source == "parry":
+		color = Color(1.0, 0.92, 0.62)
 	var power := clampf(0.85 + damage * 0.025, 0.9, 1.35)
 
 	var effect := Node3D.new()
@@ -1299,6 +1474,23 @@ func _spawn_hit_effect(impact_position: Vector3, damage: float, source: String) 
 	tween.finished.connect(effect.queue_free)
 
 
+func _host_spawn_guard_effect(target_id: int, parried: bool) -> void:
+	if effects_root == null or not players.has(target_id) or not player_states.has(target_id):
+		return
+	var player: Node3D = players[target_id]
+	var state: Dictionary = player_states[target_id]
+	var facing := Vector3(-sin(player.rotation.y), 0.0, -cos(player.rotation.y))
+	var body_top := float(state.get("body_top", state.get("standing_height", DEFAULT_HEIGHT)))
+	var impact_position := (
+		player.position
+		+ Vector3(0.0, body_top * 0.58, 0.0)
+		+ facing * 0.32
+	)
+	_spawn_hit_effect(impact_position, 0.0, "parry" if parried else "guard")
+	if parried:
+		_play_hit_sound(0.0)
+
+
 func _apply_camera_shake(strength: float) -> void:
 	if camera_shake_timer <= 0.0:
 		camera_shake_strength = strength
@@ -1343,18 +1535,39 @@ func _update_combat_feedback(delta: float) -> void:
 
 		var stun_timer := float(state.get("stun_timer", 0.0))
 		var knockup_timer := float(state.get("knockup_timer", 0.0))
+		var guard := _guard_state(state)
+		var guarding := bool(guard.get("active", false))
+		var guard_parry_timer := float(guard.get("parry_timer", 0.0))
+		var guard_hit_timer := float(guard.get("hit_timer", 0.0))
 		var status_label: Label3D = visuals.status_label
 		var was_status_visible := status_label.visible
-		if stun_timer > 0.0 or knockup_timer > 0.0:
+		if (
+			stun_timer > 0.0
+			or knockup_timer > 0.0
+			or guarding
+			or guard_parry_timer > 0.0
+			or guard_hit_timer > 0.0
+		):
 			var lines := PackedStringArray()
 			if knockup_timer > 0.0:
 				lines.append("KNOCKED UP %.1fs" % knockup_timer)
 			if stun_timer > 0.0:
 				lines.append("STUNNED %.1fs" % stun_timer)
+			if guarding:
+				lines.append("GUARDING")
+			if guard_parry_timer > 0.0:
+				lines.append("PARRY!")
+			elif guard_hit_timer > 0.0:
+				lines.append("GUARD HIT")
 			status_label.text = "\n".join(lines)
-			status_label.modulate = (
-				Color(1.0, 0.55, 0.2) if knockup_timer > 0.0 else Color(1.0, 0.86, 0.35)
-			)
+			if knockup_timer > 0.0:
+				status_label.modulate = Color(1.0, 0.55, 0.2)
+			elif stun_timer > 0.0:
+				status_label.modulate = Color(1.0, 0.86, 0.35)
+			elif guard_parry_timer > 0.0:
+				status_label.modulate = Color(1.0, 0.95, 0.65)
+			else:
+				status_label.modulate = Color(0.62, 0.82, 1.0)
 			status_label.visible = true
 		else:
 			status_label.visible = false
@@ -1437,6 +1650,96 @@ func _build_weapon_visual(parent: Node3D, attack_params: Dictionary) -> Dictiona
 	return {"pivot": pivot, "mesh": sword, "data": data}
 
 
+func _build_offhand_weapon_visual(parent: Node3D, character: Dictionary) -> Dictionary:
+	var binding := CharacterData.get_skill_binding(character, 2)
+	var module: Dictionary = binding.get("module", {})
+	if str(module.get("kind", "")) != "boomerang_blade":
+		return {}
+	var params: Dictionary = {}
+	var params_value: Variant = module.get("params", {})
+	if params_value is Dictionary:
+		params = params_value
+	var length := maxf(float(params.get("weapon_length", 0.655)), 0.1)
+	var offhand_attack := {
+		"weapon": {
+			"shape": "box",
+			"length": length,
+			"width": 0.12,
+			"thickness": 0.055,
+			"color": [0.72, 0.78, 0.88],
+			"metallic": 0.60,
+			"roughness": 0.32,
+			"grip": "left",
+			"idle": {
+				"azimuth_degrees": -70.0,
+				"elevation_degrees": -35.0
+			}
+		}
+	}
+	var info := _build_weapon_visual(parent, offhand_attack)
+	if info.is_empty():
+		return info
+	var pivot: Node3D = info.get("pivot")
+	var mesh: MeshInstance3D = info.get("mesh")
+	pivot.name = "OffhandPivot"
+	mesh.name = "ShortSword"
+	return info
+
+
+func _build_guard_visual(
+	parent: Node3D,
+	character_id: String,
+	standing_height: float
+) -> Dictionary:
+	var color := Color(0.78, 0.86, 1.0)
+	if character_id == CHARACTER_CLIENT:
+		color = Color(0.38, 0.68, 1.0)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_color = Color(color.r, color.g, color.b, 0.24)
+
+	var root := Node3D.new()
+	root.name = "GuardVisual"
+	root.position = Vector3(0.0, standing_height * 0.58, -0.40)
+	root.visible = false
+	parent.add_child(root)
+
+	if character_id == CHARACTER_HOST:
+		for index in 2:
+			var bar_mesh := BoxMesh.new()
+			bar_mesh.size = Vector3(0.065, 0.82, 0.035)
+			var bar := MeshInstance3D.new()
+			bar.name = "GuardBar%d" % index
+			bar.mesh = bar_mesh
+			bar.material_override = material
+			bar.rotation_degrees = Vector3(0.0, 0.0, 45.0 if index == 0 else -45.0)
+			root.add_child(bar)
+	else:
+		var disc_mesh := CylinderMesh.new()
+		disc_mesh.top_radius = 0.48
+		disc_mesh.bottom_radius = 0.48
+		disc_mesh.height = 0.035
+		disc_mesh.radial_segments = 32
+		var disc := MeshInstance3D.new()
+		disc.name = "MoonMirror"
+		disc.mesh = disc_mesh
+		disc.material_override = material
+		disc.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		root.add_child(disc)
+	return {"root": root, "material": material, "color": color}
+
+
+func _set_weapon_pivot_pose(pivot: Node3D, pose: Dictionary) -> void:
+	var position: Vector3 = pose.get("position", Vector3.ZERO)
+	var azimuth := deg_to_rad(float(pose.get("azimuth", 0.0)))
+	var elevation := deg_to_rad(float(pose.get("elevation", 0.0)))
+	pivot.position = position
+	pivot.basis = Basis(Vector3.UP, -azimuth) * Basis(Vector3.RIGHT, elevation)
+
+
 func _update_weapon_visual(peer_id: int) -> void:
 	if not player_visuals.has(peer_id) or not player_states.has(peer_id):
 		return
@@ -1458,7 +1761,14 @@ func _update_weapon_visual(peer_id: int) -> void:
 	var mode := str(attack.get("mode", ""))
 	var phase := str(attack.get("phase", "idle"))
 	var action := str(attack.get("action", "idle"))
-	if (mode == "blade_combo" or mode == "staff_cast") and phase != "idle" and action != "idle":
+	var guard := _guard_state(state)
+	var guard_active := bool(guard.get("active", false))
+	var slot2: Dictionary = state.get("slot2", {})
+	var slot2_mode := str(slot2.get("mode", "")) if not slot2.is_empty() else ""
+	var slot2_phase := str(slot2.get("phase", "idle")) if not slot2.is_empty() else "idle"
+	if guard_active:
+		pose = _primary_guard_pose(state)
+	elif (mode == "blade_combo" or mode == "staff_cast") and phase != "idle" and action != "idle":
 		var duration := float(attack.get("phase_duration", 0.0))
 		var progress := 1.0
 		if duration > 0.0:
@@ -1467,12 +1777,147 @@ func _update_weapon_visual(peer_id: int) -> void:
 			pose = _weapon_attack_pose(state, attack, progress, idle_pose, grip_radius)
 		elif mode == "staff_cast":
 			pose = _staff_attack_pose(attack, progress, idle_pose)
+	elif slot2_mode == "staff_sweep" and slot2_phase != "idle":
+		pose = _staff_sweep_pose(state, slot2, _phase_progress(slot2), idle_pose)
+	_set_weapon_pivot_pose(pivot, pose)
 
-	var position: Vector3 = pose.get("position", Vector3.ZERO)
-	var azimuth := deg_to_rad(float(pose.get("azimuth", 0.0)))
-	var elevation := deg_to_rad(float(pose.get("elevation", 0.0)))
-	pivot.position = position
-	pivot.basis = Basis(Vector3.UP, -azimuth) * Basis(Vector3.RIGHT, elevation)
+	var offhand_pivot_value: Variant = visuals.get("offhand_pivot")
+	if offhand_pivot_value == null:
+		return
+	var offhand_pivot: Node3D = offhand_pivot_value
+	var offhand_data_value: Variant = visuals.get("offhand_data", {})
+	if not (offhand_data_value is Dictionary):
+		return
+	var offhand_data: Dictionary = offhand_data_value
+	var offhand_pose := _weapon_idle_pose(state, offhand_data)
+	var away := bool(state.get("weapon_away", false))
+	var offhand_visible := not away
+	if guard_active:
+		offhand_pose = _offhand_guard_pose(state)
+		offhand_visible = true
+	elif slot2_mode == "boomerang_blade" and slot2_phase != "idle":
+		offhand_pose = _boomerang_offhand_pose(state, slot2, offhand_pose)
+		if slot2_phase == "away" or away:
+			offhand_visible = false
+	offhand_pivot.visible = offhand_visible
+	if offhand_visible:
+		_set_weapon_pivot_pose(offhand_pivot, offhand_pose)
+
+
+func _phase_progress(action: Dictionary) -> float:
+	var duration := float(action.get("phase_duration", 0.0))
+	if duration <= 0.0:
+		return 1.0
+	return clampf(float(action.get("phase_elapsed", 0.0)) / duration, 0.0, 1.0)
+
+
+func _primary_guard_pose(state: Dictionary) -> Dictionary:
+	var standing_height := maxf(float(state.get("standing_height", DEFAULT_HEIGHT)), 0.1)
+	var center_y := standing_height * 0.5
+	if str(state.get("character_id", "")) == CHARACTER_CLIENT:
+		return {
+			"position": Vector3(0.05, center_y + 0.04, -0.38),
+			"azimuth": 0.0,
+			"elevation": 90.0
+		}
+	return {
+		"position": Vector3(0.18, center_y + 0.12, -0.34),
+		"azimuth": 0.0,
+		"elevation": 82.0
+	}
+
+
+func _offhand_guard_pose(state: Dictionary) -> Dictionary:
+	var standing_height := maxf(float(state.get("standing_height", DEFAULT_HEIGHT)), 0.1)
+	return {
+		"position": Vector3(-0.22, standing_height * 0.5 + 0.08, -0.37),
+		"azimuth": 90.0,
+		"elevation": 18.0
+	}
+
+
+func _staff_sweep_pose(
+	state: Dictionary,
+	slot2: Dictionary,
+	progress: float,
+	idle_pose: Dictionary
+) -> Dictionary:
+	var standing_height := maxf(float(state.get("standing_height", DEFAULT_HEIGHT)), 0.1)
+	var center_y := standing_height * 0.5
+	var windup_pose := {
+		"position": Vector3(0.28, center_y + 0.05, 0.08),
+		"azimuth": -80.0,
+		"elevation": 12.0
+	}
+	var active_center := Vector3(0.0, center_y, -0.18)
+	var end_pose := {
+		"position": active_center,
+		"azimuth": 120.0,
+		"elevation": 0.0
+	}
+	var eased := smoothstep(0.0, 1.0, clampf(progress, 0.0, 1.0))
+	var phase := str(slot2.get("phase", "idle"))
+	if phase == "startup":
+		return _weapon_blend_pose(idle_pose, windup_pose, eased)
+	if phase == "active":
+		return {
+			"position": active_center,
+			"azimuth": lerp(-120.0, 120.0, eased),
+			"elevation": 0.0
+		}
+	if phase == "recovery":
+		return _weapon_blend_pose(end_pose, idle_pose, eased)
+	return idle_pose
+
+
+func _boomerang_offhand_pose(
+	_state: Dictionary,
+	slot2: Dictionary,
+	idle_pose: Dictionary
+) -> Dictionary:
+	var throw_pose := {
+		"position": Vector3(-0.30, 1.15, -0.48),
+		"azimuth": 10.0,
+		"elevation": 0.0
+	}
+	var phase := str(slot2.get("phase", "idle"))
+	var eased := smoothstep(0.0, 1.0, _phase_progress(slot2))
+	if phase == "startup":
+		return _weapon_blend_pose(idle_pose, throw_pose, eased)
+	if phase == "recovery":
+		return _weapon_blend_pose(throw_pose, idle_pose, eased)
+	return throw_pose
+
+
+func _update_guard_visual(peer_id: int) -> void:
+	if not player_visuals.has(peer_id) or not player_states.has(peer_id):
+		return
+	var visuals: Dictionary = player_visuals[peer_id]
+	var root_value: Variant = visuals.get("guard_visual")
+	if root_value == null:
+		return
+	var root: Node3D = root_value
+	var state: Dictionary = player_states[peer_id]
+	var guard := _guard_state(state)
+	if not bool(guard.get("active", false)):
+		root.visible = false
+		return
+	root.visible = true
+	var material_value: Variant = visuals.get("guard_material")
+	if not (material_value is StandardMaterial3D):
+		return
+	var material: StandardMaterial3D = material_value
+	var base_color: Color = visuals.get("guard_color", Color(0.72, 0.84, 1.0))
+	var parry_flash := clampf(
+		float(guard.get("parry_timer", 0.0)) / GUARD_PARRY_FEEDBACK_TIME, 0.0, 1.0
+	)
+	var hit_flash := clampf(
+		float(guard.get("hit_timer", 0.0)) / GUARD_HIT_FEEDBACK_TIME, 0.0, 1.0
+	)
+	var flash := maxf(parry_flash, hit_flash)
+	var color := base_color.lerp(Color(1.0, 0.95, 0.78), parry_flash)
+	material.albedo_color = Color(color.r, color.g, color.b, 0.22 + 0.30 * flash)
+	root.scale = Vector3.ONE * (1.0 + 0.05 * flash)
 
 
 func _weapon_idle_pose(state: Dictionary, weapon: Dictionary) -> Dictionary:
@@ -1772,30 +2217,44 @@ func _host_spawn_staff_projectile(peer_id: int, attack: Dictionary) -> void:
 	var speed := maxf(float(projectile_config.get("speed", 14.0)), 0.01)
 	var radius := maxf(float(projectile_config.get("radius", 0.12)), 0.01)
 	var lifetime := maxf(float(projectile_config.get("lifetime", 2.0)), 0.05)
+	var empowered_result := _host_consume_empowered_cast(state, attack)
+	var empowered := bool(empowered_result.get("empowered", false))
 	var on_hit_value: Variant = projectile_config.get("on_hit", {})
 	var on_hit: Dictionary = {}
 	if on_hit_value is Dictionary:
-		on_hit = on_hit_value
+		on_hit = (on_hit_value as Dictionary).duplicate(true)
+	if empowered and str(on_hit.get("status", "")) == "stun":
+		on_hit.duration = float(on_hit.get("duration", 0.0)) + float(
+			empowered_result.get("stun_bonus", 0.0)
+		)
+	var damage := float(projectile_config.get("damage", 0.0)) * float(
+		empowered_result.get("damage_multiplier", 1.0)
+	)
+	var emission_energy := maxf(float(projectile_config.get("emission_energy", 0.0)), 0.0)
+	if empowered:
+		emission_energy *= 1.4
 	var projectile_id := next_projectile_id
 	next_projectile_id += 1
 	host_projectiles[projectile_id] = {
 		"id": projectile_id,
+		"kind": "orb",
 		"owner": peer_id,
 		"position": origin,
 		"velocity": facing * speed,
 		"radius": radius,
 		"age": 0.0,
 		"lifetime": lifetime,
-		"damage": float(projectile_config.get("damage", 0.0)),
-		"on_hit": on_hit.duplicate(true),
+		"damage": damage,
+		"on_hit": on_hit,
+		"empowered": empowered,
 		"caster_stance": caster_stance,
 		"color": _projectile_color(
 			projectile_config.get("color", null),
 			Color(1.0, 0.35, 0.12)
 		),
-		"emission_energy": maxf(float(projectile_config.get("emission_energy", 0.0)), 0.0)
+		"emission_energy": emission_energy
 	}
-	_projectile_log("spawn id=%d owner=%d height=%.2f world_height=%.2f speed=%.1f caster=%s caster_crouch=%s caster_tuck=%s" % [
+	_projectile_log("spawn id=%d owner=%d height=%.2f world_height=%.2f speed=%.1f caster=%s caster_crouch=%s caster_tuck=%s kind=orb empowered=%s damage=%.1f" % [
 		projectile_id,
 		peer_id,
 		origin_height,
@@ -1803,7 +2262,9 @@ func _host_spawn_staff_projectile(peer_id: int, attack: Dictionary) -> void:
 		speed,
 		caster_stance,
 		str(bool(state.get("crouching", false))),
-		str(bool(state.get("tucking", false)))
+		str(bool(state.get("tucking", false))),
+		str(empowered),
+		damage
 	])
 
 
@@ -1820,6 +2281,12 @@ func _host_update_projectiles(delta: float) -> void:
 		if not host_projectiles.has(projectile_id):
 			continue
 		var projectile: Dictionary = host_projectiles[projectile_id]
+		if str(projectile.get("kind", "orb")) == "boomerang":
+			if _host_update_boomerang_projectile(projectile, delta):
+				remove_ids.append(projectile_id)
+			if round_over or match_over:
+				break
+			continue
 		var position: Vector3 = projectile.get("position", Vector3.ZERO)
 		var velocity: Vector3 = projectile.get("velocity", Vector3.ZERO)
 		position += velocity * delta
@@ -1842,15 +2309,407 @@ func _host_update_projectiles(delta: float) -> void:
 		var owner_id := int(projectile.get("owner", 0))
 		var target_id := _opponent_of(owner_id)
 		if target_id != 0 and _projectile_hits_player(projectile, target_id):
-			remove_ids.append(projectile_id)
-			_host_apply_projectile_hit(projectile, target_id)
-			if round_over or match_over:
-				break
+			var guard_info := _host_guard_info(target_id, projectile.position)
+			if not guard_info.is_empty():
+				var guard_result := _host_guard_handle_projectile(
+					projectile, target_id, guard_info
+				)
+				if guard_result == "reflected":
+					if round_over or match_over:
+						break
+					continue
+				remove_ids.append(projectile_id)
+				if round_over or match_over:
+					break
+			else:
+				remove_ids.append(projectile_id)
+				_host_apply_projectile_hit(projectile, target_id)
+				if round_over or match_over:
+					break
 
 	if round_over or match_over:
 		return
 	for projectile_id in remove_ids:
 		host_projectiles.erase(projectile_id)
+
+
+func _host_launch_boomerang_projectile(
+	peer_id: int,
+	state: Dictionary,
+	slot2: Dictionary
+) -> void:
+	if not players.has(peer_id):
+		_host_cancel_slot2_action(state, "launch_failed")
+		return
+	var player: Node3D = players[peer_id]
+	var params: Dictionary = slot2.get("params", {})
+	var projectile_config_value: Variant = params.get("projectile", {})
+	var projectile_config: Dictionary = {}
+	if projectile_config_value is Dictionary:
+		projectile_config = projectile_config_value
+	var height := float(projectile_config.get("height", 1.15))
+	var facing := Vector3(-sin(player.rotation.y), 0.0, -cos(player.rotation.y))
+	var origin := (
+		player.position
+		+ player.basis * Vector3(-0.36, height, -0.30)
+	)
+	var speed := maxf(float(projectile_config.get("speed", 16.0)), 0.01)
+	var spin := maxf(float(projectile_config.get("spin_degrees_per_second", 720.0)), 0.0)
+	var radius := maxf(float(projectile_config.get("radius", 0.28)), 0.01)
+	var max_distance := maxf(float(projectile_config.get("max_distance", 8.5)), 0.01)
+	var on_hit: Dictionary = {}
+	var on_hit_value: Variant = projectile_config.get("on_hit", {})
+	if on_hit_value is Dictionary:
+		on_hit = (on_hit_value as Dictionary).duplicate(true)
+	var return_on_hit: Dictionary = {}
+	var return_on_hit_value: Variant = projectile_config.get("return_on_hit", {})
+	if return_on_hit_value is Dictionary:
+		return_on_hit = (return_on_hit_value as Dictionary).duplicate(true)
+	var projectile_id := next_projectile_id
+	next_projectile_id += 1
+	var projectile := {
+		"id": projectile_id,
+		"kind": "boomerang",
+		"owner": peer_id,
+		"position": origin,
+		"velocity": facing * speed,
+		"radius": radius,
+		"age": 0.0,
+		"lifetime": BOOMERANG_FALLBACK_LIFETIME,
+		"speed": speed,
+		"return_speed": maxf(float(projectile_config.get("return_speed", 20.0)), 0.01),
+		"max_distance": max_distance,
+		"traveled": 0.0,
+		"phase": "outgoing",
+		"outgoing_hit": false,
+		"return_hit": false,
+		"spin_degrees_per_second": spin,
+		"damage": float(projectile_config.get("damage", 0.0)),
+		"on_hit": on_hit,
+		"return_damage": float(projectile_config.get("return_damage", 0.0)),
+		"return_on_hit": return_on_hit,
+		"flight_height": height,
+		"color": Color(0.80, 0.83, 0.88),
+		"emission_energy": 0.0
+	}
+	host_projectiles[projectile_id] = projectile
+	slot2.projectile_id = projectile_id
+	slot2.action = "boomerang"
+	slot2.phase = "away"
+	slot2.timer = 0.0
+	slot2.phase_elapsed = 0.0
+	slot2.phase_duration = 0.0
+	slot2.did_hit = false
+	state.weapon_away = true
+	if net_log:
+		print("BOOMERANG launch t=%.3f id=%d owner=%d speed=%.1f return_speed=%.1f max_distance=%.2f height=%.2f" % [
+			Time.get_ticks_msec() / 1000.0,
+			projectile_id,
+			peer_id,
+			speed,
+			float(projectile.return_speed),
+			max_distance,
+			height
+		])
+
+
+func _host_boomerang_return_point(owner_id: int) -> Vector3:
+	if not players.has(owner_id):
+		return Vector3.ZERO
+	var player: Node3D = players[owner_id]
+	return player.position + player.basis * Vector3(-0.36, 1.15, -0.10)
+
+
+func _host_boomerang_begin_return(projectile: Dictionary, owner_id: int, reason: String) -> void:
+	if str(projectile.get("phase", "")) == "returning":
+		return
+	projectile.phase = "returning"
+	var return_speed := float(projectile.get("return_speed", 20.0))
+	var projectile_position: Vector3 = projectile.get("position", Vector3.ZERO)
+	var to_owner: Vector3 = _host_boomerang_return_point(owner_id) - projectile_position
+	if to_owner.length_squared() > 0.0001:
+		projectile.velocity = to_owner.normalized() * return_speed
+	if net_log:
+		print("BOOMERANG return t=%.3f id=%d owner=%d reason=%s" % [
+			Time.get_ticks_msec() / 1000.0,
+			int(projectile.get("id", 0)),
+			owner_id,
+			reason
+		])
+
+
+func _host_boomerang_caught(owner_id: int) -> void:
+	if not player_states.has(owner_id):
+		return
+	var state: Dictionary = player_states[owner_id]
+	state.weapon_away = false
+	var slot2: Dictionary = state.get("slot2", {})
+	if (
+		slot2.is_empty()
+		or str(slot2.get("mode", "")) != "boomerang_blade"
+		or str(slot2.get("phase", "idle")) != "away"
+	):
+		_host_reset_slot2_action(slot2)
+		return
+	var params: Dictionary = slot2.get("params", {})
+	slot2.action = "boomerang"
+	slot2.projectile_id = 0
+	_host_enter_slot2_phase(slot2, "recovery", float(params.get("recovery", 0.15)))
+	if net_log:
+		print("BOOMERANG catch t=%.3f owner=%d recovery=%.2f" % [
+			Time.get_ticks_msec() / 1000.0,
+			owner_id,
+			float(params.get("recovery", 0.15))
+		])
+
+
+func _host_update_boomerang_projectile(projectile: Dictionary, delta: float) -> bool:
+	var owner_id := int(projectile.get("owner", 0))
+	if not players.has(owner_id) or not player_states.has(owner_id):
+		return true
+	projectile.age = float(projectile.get("age", 0.0)) + delta
+	if float(projectile.age) >= float(projectile.get("lifetime", BOOMERANG_FALLBACK_LIFETIME)):
+		_host_boomerang_caught(owner_id)
+		return true
+	var position: Vector3 = projectile.get("position", Vector3.ZERO)
+	var phase := str(projectile.get("phase", "outgoing"))
+	if phase == "outgoing":
+		var stored_velocity: Vector3 = projectile.get("velocity", Vector3.ZERO)
+		var direction := Vector3(
+			stored_velocity.x,
+			0.0,
+			stored_velocity.z
+		)
+		if direction.length_squared() <= 0.0001:
+			_host_boomerang_begin_return(projectile, owner_id, "invalid_direction")
+		else:
+			direction = direction.normalized()
+			var speed := float(projectile.get("speed", 16.0))
+			projectile.position = position + direction * speed * delta
+			projectile.velocity = direction * speed
+			projectile.traveled = float(projectile.get("traveled", 0.0)) + speed * delta
+			position = projectile.get("position", Vector3.ZERO)
+			var target_id := _opponent_of(owner_id)
+			if target_id != 0:
+				var outgoing_hit := _host_boomerang_try_hit(projectile, target_id, false)
+				if (
+					round_over
+					or match_over
+					or not host_projectiles.has(int(projectile.get("id", 0)))
+				):
+					return true
+				if outgoing_hit and str(projectile.get("phase", "")) == "returning":
+					# The blade turns around at the target. The return phase gets
+					# its own contact check before it travels back to the caster,
+					# so an outgoing hit can be followed by a return hit.
+					_host_boomerang_try_hit(projectile, target_id, true)
+					if round_over or match_over:
+						return true
+			if (
+				str(projectile.get("phase", "outgoing")) == "outgoing"
+				and (
+					float(projectile.get("traveled", 0.0)) >= float(projectile.get("max_distance", 8.5))
+					or absf(position.x) > ARENA_HALF_EXTENT
+					or absf(position.z) > ARENA_HALF_EXTENT
+				)
+			):
+				_host_boomerang_begin_return(projectile, owner_id, "max_distance")
+
+	if str(projectile.get("phase", "")) == "returning":
+		var return_point: Vector3 = _host_boomerang_return_point(owner_id)
+		var projectile_position: Vector3 = projectile.get("position", Vector3.ZERO)
+		var to_owner: Vector3 = return_point - projectile_position
+		var distance_to_owner: float = to_owner.length()
+		var return_speed := float(projectile.get("return_speed", 20.0))
+		var catch_distance := maxf(BOOMERANG_CATCH_DISTANCE, return_speed * delta)
+		if distance_to_owner <= catch_distance:
+			_host_boomerang_caught(owner_id)
+			return true
+		projectile.velocity = to_owner.normalized() * return_speed
+		projectile.position = projectile_position + (to_owner.normalized() * return_speed * delta)
+		var target_id := _opponent_of(owner_id)
+		if target_id != 0:
+			var return_hit := _host_boomerang_try_hit(projectile, target_id, true)
+			if (
+				not return_hit
+				and net_log
+				and not bool(projectile.get("return_miss_logged", false))
+				and player_states.has(target_id)
+				and players.has(target_id)
+			):
+				projectile.return_miss_logged = true
+				var miss_state: Dictionary = player_states[target_id]
+				var miss_target: Node3D = players[target_id]
+				var miss_position: Vector3 = projectile.get("position", Vector3.ZERO)
+				_projectile_log("return_miss id=%d target=%d proj=(%.2f,%.2f,%.2f) target=(%.2f,%.2f,%.2f) dodge=%.2f body=%.2f..%.2f" % [
+					int(projectile.get("id", 0)),
+					target_id,
+					miss_position.x,
+					miss_position.y,
+					miss_position.z,
+					miss_target.position.x,
+					miss_target.position.y,
+					miss_target.position.z,
+					float(miss_state.get("dodge_timer", 0.0)),
+					float(miss_state.get("body_bottom", 0.0)),
+					float(miss_state.get("body_top", 0.0))
+				])
+			if (
+				round_over
+				or match_over
+				or not host_projectiles.has(int(projectile.get("id", 0)))
+			):
+				return true
+	return false
+
+
+func _host_boomerang_try_hit(
+	projectile: Dictionary,
+	target_id: int,
+	is_return: bool
+) -> bool:
+	if not player_states.has(target_id) or not players.has(target_id):
+		return false
+	var target_state: Dictionary = player_states[target_id]
+	if _is_player_dodging(target_state) or float(target_state.get("health", 0.0)) <= 0.0:
+		return false
+	var hit_key := "return_hit" if is_return else "outgoing_hit"
+	if bool(projectile.get(hit_key, false)):
+		return false
+	var target: Node3D = players[target_id]
+	var projectile_position: Vector3 = projectile.get("position", Vector3.ZERO)
+	var horizontal_separation := Vector2(
+		projectile_position.x - target.position.x,
+		projectile_position.z - target.position.z
+	)
+	if horizontal_separation.length() > BODY_RADIUS + float(projectile.get("radius", 0.28)):
+		return false
+	var target_bottom := float(target.position.y) + float(target_state.get("body_bottom", 0.0))
+	var target_top := float(target.position.y) + float(target_state.get("body_top", 0.0))
+	if projectile_position.y < target_bottom or projectile_position.y > target_top:
+		return false
+
+	projectile[hit_key] = true
+	var owner_id := int(projectile.get("owner", 0))
+	var base_damage := float(
+		projectile.get("return_damage", 0.0) if is_return else projectile.get("damage", 0.0)
+	)
+	var hit_direction := target.position - projectile_position
+	hit_direction.y = 0.0
+	if hit_direction.length_squared() < 0.0001:
+		hit_direction = target.position - players[owner_id].position if players.has(owner_id) else Vector3.FORWARD
+	var guard_info := _host_guard_info(target_id, projectile_position)
+	if not guard_info.is_empty():
+		var parried := bool(guard_info.get("parried", false))
+		var damage := 0.0
+		if not parried:
+			damage = base_damage * float(guard_info.get("damage_multiplier", 1.0))
+		_host_note_guard_contact(target_id, parried)
+		_host_spawn_guard_effect(target_id, parried)
+		if damage > 0.0:
+			target_state.health = maxf(0.0, float(target_state.health) - damage)
+			_trigger_hit_feedback(target_id, owner_id, damage, hit_direction, "guard")
+			if player_states.has(owner_id):
+				_host_register_passive_hit(
+					player_states[owner_id],
+					"boomerang:return" if is_return else "boomerang:out"
+				)
+		if parried:
+			_host_apply_parry_penalty(owner_id, target_id, guard_info)
+		else:
+			# The short sword is deflected, not reflected: it flies home without
+			# further damage. Red's reflect_projectiles flag applies to staff orbs.
+			projectile.return_hit = true
+			projectile.outgoing_hit = true
+			if not is_return:
+				_host_boomerang_begin_return(projectile, owner_id, "guard")
+		if net_log:
+			print("GUARD boomerang peer=%d target=%d parried=%s damage=%.1f" % [
+				owner_id, target_id, str(parried), damage
+			])
+		if float(target_state.health) <= 0.0:
+			_host_round_over(owner_id, target_id)
+		return true
+
+	target_state.health = maxf(0.0, float(target_state.health) - base_damage)
+	if net_log:
+		print("BOOMERANG hit t=%.3f id=%d owner=%d target=%d phase=%s damage=%.1f target_hp=%.1f" % [
+			Time.get_ticks_msec() / 1000.0,
+			int(projectile.get("id", 0)),
+			owner_id,
+			target_id,
+			"return" if is_return else "outgoing",
+			base_damage,
+			float(target_state.health)
+		])
+	_trigger_hit_feedback(target_id, owner_id, base_damage, hit_direction, "boomerang")
+	if player_states.has(owner_id):
+		_host_register_passive_hit(
+			player_states[owner_id],
+			"boomerang:return" if is_return else "boomerang:out"
+		)
+	if float(target_state.health) <= 0.0:
+		_host_round_over(owner_id, target_id)
+		return true
+	var hit_config: Dictionary = projectile.get("return_on_hit", {}) if is_return else projectile.get("on_hit", {})
+	if not hit_config.is_empty():
+		_host_apply_status(
+			target_id,
+			str(hit_config.get("status", "")),
+			float(hit_config.get("duration", 0.0))
+		)
+	if not is_return:
+		_host_boomerang_begin_return(projectile, owner_id, "hit")
+	return true
+
+
+func _host_guard_handle_projectile(
+	projectile: Dictionary,
+	target_id: int,
+	guard_info: Dictionary
+) -> String:
+	if not player_states.has(target_id):
+		return "blocked"
+	var target_state: Dictionary = player_states[target_id]
+	var parried := bool(guard_info.get("parried", false))
+	var owner_id := int(projectile.get("owner", 0))
+	_host_note_guard_contact(target_id, parried)
+	if (
+		parried
+		and bool(guard_info.get("reflect_projectiles", false))
+		and str(projectile.get("kind", "orb")) == "orb"
+	):
+		projectile.owner = target_id
+		projectile.velocity = -(projectile.get("velocity", Vector3.ZERO) as Vector3)
+		projectile.age = 0.0
+		projectile.erase("stance_contact_logged")
+		_host_spawn_guard_effect(target_id, true)
+		if net_log:
+			_projectile_log("reflect id=%d by=%d source=guard" % [
+				int(projectile.get("id", 0)), target_id
+			])
+		return "reflected"
+
+	var damage := 0.0
+	if not parried:
+		damage = float(projectile.get("damage", 0.0)) * float(
+			guard_info.get("damage_multiplier", 1.0)
+		)
+	if damage > 0.0:
+		target_state.health = maxf(0.0, float(target_state.health) - damage)
+		var hit_direction: Vector3 = projectile.get("velocity", Vector3.ZERO)
+		hit_direction.y = 0.0
+		_trigger_hit_feedback(target_id, owner_id, damage, hit_direction, "guard")
+		if float(target_state.health) <= 0.0:
+			_host_round_over(owner_id, target_id)
+	elif parried:
+		_host_apply_parry_penalty(owner_id, target_id, guard_info)
+	_host_spawn_guard_effect(target_id, parried)
+	if net_log:
+		print("GUARD block source=orb target=%d owner=%d parried=%s damage=%.1f" % [
+			target_id, owner_id, str(parried), damage
+		])
+	return "blocked"
 
 
 func _host_try_reflect_projectile(projectile: Dictionary) -> bool:
@@ -1990,10 +2849,12 @@ func _projectile_snapshot() -> Array:
 		var projectile: Dictionary = host_projectiles[projectile_id]
 		payload.append({
 			"id": int(projectile_id),
+			"kind": str(projectile.get("kind", "orb")),
 			"owner": int(projectile.get("owner", 0)),
 			"position": projectile.get("position", Vector3.ZERO),
 			"velocity": projectile.get("velocity", Vector3.ZERO),
-			"radius": float(projectile.get("radius", 0.12))
+			"radius": float(projectile.get("radius", 0.12)),
+			"empowered": bool(projectile.get("empowered", false))
 		})
 	return payload
 
@@ -2010,14 +2871,18 @@ func _apply_remote_projectiles(entries_value: Variant) -> void:
 			var projectile_id := int(entry.get("id", -1))
 			if projectile_id < 0:
 				continue
+			var kind := str(entry.get("kind", "orb"))
+			var empowered := bool(entry.get("empowered", false))
 			remote_projectiles[projectile_id] = {
 				"id": projectile_id,
+				"kind": kind,
 				"owner": int(entry.get("owner", 0)),
 				"position": entry.get("position", Vector3.ZERO),
 				"velocity": entry.get("velocity", Vector3.ZERO),
 				"radius": float(entry.get("radius", 0.12)),
-				"color": Color(1.0, 0.35, 0.12),
-				"emission_energy": 2.0
+				"empowered": empowered,
+				"color": Color(1.0, 0.35, 0.12) if kind == "orb" else Color(0.80, 0.83, 0.88),
+				"emission_energy": (2.8 if empowered else 2.0) if kind == "orb" else 0.0
 			}
 	if net_log and remote_projectiles.size() != previous_count:
 		print("MATCH remote projectiles=%d" % remote_projectiles.size())
@@ -2041,6 +2906,13 @@ func _sync_projectile_visuals() -> void:
 			projectile_visuals[int(projectile_id)] = visual_value
 		var visual: Node3D = visual_value
 		visual.position = projectile.get("position", Vector3.ZERO)
+		if str(projectile.get("kind", "orb")) == "boomerang":
+			var spin := float(projectile.get("spin_degrees_per_second", 720.0))
+			visual.rotation.y = wrapf(
+				Time.get_ticks_msec() / 1000.0 * deg_to_rad(spin) + float(projectile_id) * 0.61,
+				0.0,
+				TAU
+			)
 	for projectile_id in projectile_visuals.keys():
 		if not active_ids.has(int(projectile_id)):
 			var visual: Node3D = projectile_visuals[projectile_id]
@@ -2048,17 +2920,45 @@ func _sync_projectile_visuals() -> void:
 			projectile_visuals.erase(projectile_id)
 
 
-func _create_projectile_visual(projectile: Dictionary) -> MeshInstance3D:
+func _create_projectile_visual(projectile: Dictionary) -> Node3D:
 	var radius := maxf(float(projectile.get("radius", 0.12)), 0.01)
+	var color: Color = _projectile_color(
+		projectile.get("color", null), Color(1.0, 0.35, 0.12)
+	)
+	if str(projectile.get("kind", "orb")) == "boomerang":
+		var blade_mesh := BoxMesh.new()
+		blade_mesh.size = Vector3(0.055, 0.14, 0.655)
+		var blade_material := StandardMaterial3D.new()
+		blade_material.albedo_color = color
+		blade_material.metallic = 0.65
+		blade_material.roughness = 0.28
+		var blade := MeshInstance3D.new()
+		blade.name = "FlyingShortSword"
+		blade.mesh = blade_mesh
+		blade.material_override = blade_material
+		var root := Node3D.new()
+		root.name = "Projectile_%d" % int(projectile.get("id", 0))
+		root.position = projectile.get("position", Vector3.ZERO)
+		root.add_child(blade)
+		var handle_mesh := BoxMesh.new()
+		handle_mesh.size = Vector3(0.075, 0.10, 0.16)
+		var handle_material := StandardMaterial3D.new()
+		handle_material.albedo_color = Color(0.16, 0.13, 0.11)
+		handle_material.roughness = 0.8
+		var handle := MeshInstance3D.new()
+		handle.name = "Handle"
+		handle.mesh = handle_mesh
+		handle.material_override = handle_material
+		handle.position = Vector3(0.0, 0.0, -0.40)
+		root.add_child(handle)
+		projectiles_root.add_child(root)
+		return root
+
 	var sphere := SphereMesh.new()
 	sphere.radius = radius
 	sphere.height = radius * 2.0
 	sphere.radial_segments = 24
 	sphere.rings = 12
-
-	var color: Color = _projectile_color(
-		projectile.get("color", null), Color(1.0, 0.35, 0.12)
-	)
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	var emission_energy := float(projectile.get("emission_energy", 0.0))
@@ -2073,6 +2973,8 @@ func _create_projectile_visual(projectile: Dictionary) -> MeshInstance3D:
 	instance.mesh = sphere
 	instance.material_override = material
 	instance.position = projectile.get("position", Vector3.ZERO)
+	if bool(projectile.get("empowered", false)):
+		instance.scale = Vector3.ONE * 1.16
 	projectiles_root.add_child(instance)
 	return instance
 
@@ -2167,6 +3069,7 @@ func _host_apply_input(
 	stance_toggle_requested: bool,
 	dodge_requested: bool,
 	dodge_direction: Vector2,
+	guard_held: bool,
 	delta: float
 ) -> void:
 	if not players.has(peer_id) or not player_states.has(peer_id):
@@ -2176,7 +3079,10 @@ func _host_apply_input(
 		return
 	var player: Node3D = players[peer_id]
 
-	_host_regen_stamina(state, delta)
+	_host_update_passive_timer(state, delta)
+	_host_update_guard_and_stamina(
+		peer_id, state, guard_held, jump_requested, dodge_requested, delta
+	)
 	if dodge_requested:
 		_host_try_start_dodge(peer_id, state, dodge_direction, yaw)
 	var attack: Dictionary = state.attack
@@ -2213,6 +3119,7 @@ func _host_apply_input(
 			and not jump_consumed
 			and not dashing
 			and not dodging
+			and not bool(_guard_state(state).get("active", false))
 			and bool(state.on_ground)
 		):
 			var jump_height := float(state.get("jump_height", float(state.standing_height) * 0.5))
@@ -2297,6 +3204,7 @@ func _host_apply_input(
 		_update_player_visual(peer_id)
 
 	dashing = _is_player_dashing(attack)
+	var guard_active := bool(_guard_state(state).get("active", false))
 	if dodging:
 		_host_update_dodge(peer_id, state, player, delta)
 	else:
@@ -2304,18 +3212,23 @@ func _host_apply_input(
 		var speed := float(state.get("move_speed", DEFAULT_MOVE_SPEED))
 		if bool(state.crouching) and bool(state.on_ground):
 			speed *= 2.0 / 3.0
-		if disabled or dashing:
+		if guard_active:
+			speed *= maxf(float(_guard_params(_guard_state(state)).get("move_speed_multiplier", 1.0)), 0.0)
+		speed *= _passive_move_multiplier(state)
+		var knockback_active := _host_update_knockback(peer_id, state, player, delta)
+		if disabled or dashing or knockback_active:
 			move = Vector2.ZERO
-		player.position.x = clampf(
-			player.position.x + move.x * speed * delta,
-			-ARENA_HALF_EXTENT,
-			ARENA_HALF_EXTENT
-		)
-		player.position.z = clampf(
-			player.position.z + move.y * speed * delta,
-			-ARENA_HALF_EXTENT,
-			ARENA_HALF_EXTENT
-		)
+		if not knockback_active:
+			player.position.x = clampf(
+				player.position.x + move.x * speed * delta,
+				-ARENA_HALF_EXTENT,
+				ARENA_HALF_EXTENT
+			)
+			player.position.z = clampf(
+				player.position.z + move.y * speed * delta,
+				-ARENA_HALF_EXTENT,
+				ARENA_HALF_EXTENT
+			)
 
 
 func _host_regen_stamina(state: Dictionary, delta: float) -> void:
@@ -2323,6 +3236,331 @@ func _host_regen_stamina(state: Dictionary, delta: float) -> void:
 	var rate := maxf(float(state.get("stamina_regen", DEFAULT_STAMINA_REGEN)), 0.0)
 	var current := float(state.get("stamina", 0.0))
 	state.stamina = minf(maximum, current + rate * delta)
+
+
+func _passive_state(state: Dictionary) -> Dictionary:
+	var passive_value: Variant = state.get("passive", {})
+	if passive_value is Dictionary:
+		return passive_value
+	return {}
+
+
+func _host_update_passive_timer(state: Dictionary, delta: float) -> void:
+	var passive := _passive_state(state)
+	if passive.is_empty():
+		return
+	var timer := float(passive.get("timer", 0.0))
+	if timer <= 0.0:
+		return
+	timer = maxf(timer - delta, 0.0)
+	passive.timer = timer
+	if timer <= 0.0:
+		passive.stacks = 0
+		var sources_value: Variant = passive.get("sources", {})
+		if sources_value is Dictionary:
+			(sources_value as Dictionary).clear()
+		if net_log:
+			print("PASSIVE end peer=%d id=%s" % [
+				int(state.get("peer_id", 0)), str(passive.get("id", ""))
+			])
+
+
+func _host_register_passive_hit(state: Dictionary, source: String) -> void:
+	var passive := _passive_state(state)
+	if str(passive.get("kind", "")) != "combo_momentum":
+		return
+	var params: Dictionary = passive.get("params", {})
+	var max_stacks := maxi(int(params.get("max_stacks", 3)), 1)
+	var duration := maxf(float(params.get("stack_duration", 3.0)), 0.0)
+	if duration <= 0.0:
+		return
+	var stacks := int(passive.get("stacks", 0))
+	var sources_value: Variant = passive.get("sources", {})
+	if not (sources_value is Dictionary):
+		sources_value = {}
+		passive.sources = sources_value
+	var sources: Dictionary = sources_value
+	if not sources.has(source) and stacks < max_stacks:
+		sources[source] = true
+		stacks += 1
+		passive.stacks = stacks
+	passive.timer = duration
+	if net_log:
+		print("PASSIVE stack peer=%d source=%s stacks=%d/%d timer=%.2f" % [
+			int(state.get("peer_id", 0)), source, stacks, max_stacks, duration
+		])
+
+
+func _host_trigger_empowered_cast(state: Dictionary, trigger: String) -> void:
+	var passive := _passive_state(state)
+	if str(passive.get("kind", "")) != "empowered_cast":
+		return
+	var params: Dictionary = passive.get("params", {})
+	if str(params.get("trigger", "backdash_complete")) != trigger:
+		return
+	var duration := maxf(float(params.get("duration", 4.0)), 0.0)
+	if duration <= 0.0:
+		return
+	passive.timer = duration
+	if net_log:
+		print("PASSIVE charge peer=%d id=%s timer=%.2f" % [
+			int(state.get("peer_id", 0)), str(passive.get("id", "")), duration
+		])
+
+
+func _host_consume_empowered_cast(state: Dictionary, attack: Dictionary) -> Dictionary:
+	var result := {
+		"empowered": false,
+		"damage_multiplier": 1.0,
+		"stun_bonus": 0.0
+	}
+	var passive := _passive_state(state)
+	if str(passive.get("kind", "")) != "empowered_cast":
+		return result
+	if float(passive.get("timer", 0.0)) <= 0.0:
+		return result
+	var params: Dictionary = passive.get("params", {})
+	var module: Dictionary = attack.get("module", {})
+	if str(params.get("applies_to", "")) != str(module.get("id", "")):
+		return result
+	passive.timer = 0.0
+	passive.stacks = 0
+	result.empowered = true
+	result.damage_multiplier = maxf(float(params.get("damage_multiplier", 1.0)), 1.0)
+	result.stun_bonus = maxf(float(params.get("stun_bonus", 0.0)), 0.0)
+	if net_log:
+		print("PASSIVE consume peer=%d id=%s damage_x=%.2f stun_bonus=%.2f" % [
+			int(state.get("peer_id", 0)),
+			str(passive.get("id", "")),
+			float(result.damage_multiplier),
+			float(result.stun_bonus)
+		])
+	return result
+
+
+func _passive_move_multiplier(state: Dictionary) -> float:
+	var passive := _passive_state(state)
+	if str(passive.get("kind", "")) != "combo_momentum":
+		return 1.0
+	var params: Dictionary = passive.get("params", {})
+	var stacks := float(passive.get("stacks", 0))
+	var bonus := maxf(float(params.get("move_speed_bonus_per_stack", 0.0)), 0.0)
+	return 1.0 + stacks * bonus
+
+
+func _passive_cooldown_rate(state: Dictionary) -> float:
+	var passive := _passive_state(state)
+	if str(passive.get("kind", "")) != "combo_momentum":
+		return 1.0
+	var params: Dictionary = passive.get("params", {})
+	var stacks := float(passive.get("stacks", 0))
+	var bonus := maxf(float(params.get("cooldown_rate_bonus_per_stack", 0.0)), 0.0)
+	return 1.0 + stacks * bonus
+
+
+func _guard_state(state: Dictionary) -> Dictionary:
+	var guard_value: Variant = state.get("guard", {})
+	if guard_value is Dictionary:
+		return guard_value
+	return {}
+
+
+func _guard_params(guard: Dictionary) -> Dictionary:
+	var params_value: Variant = guard.get("params", {})
+	if params_value is Dictionary:
+		return params_value
+	return {}
+
+
+func _host_can_enter_guard(state: Dictionary) -> bool:
+	if float(state.get("health", 0.0)) <= 0.0:
+		return false
+	if not bool(state.get("on_ground", false)):
+		return false
+	if _is_player_dodging(state):
+		return false
+	if float(state.get("knockback_timer", 0.0)) > 0.0:
+		return false
+	if _host_slot_locked_while_away(state, 3):
+		return false
+	var attack: Dictionary = state.get("attack", {})
+	if str(attack.get("phase", "idle")) != "idle":
+		return false
+	var slot2: Dictionary = state.get("slot2", {})
+	if not slot2.is_empty() and str(slot2.get("phase", "idle")) != "idle":
+		return false
+	if bool(state.get("weapon_away", false)):
+		return false
+	return true
+
+
+func _host_slot_locked_while_away(state: Dictionary, slot: int) -> bool:
+	if not bool(state.get("weapon_away", false)):
+		return false
+	var slot2: Dictionary = state.get("slot2", {})
+	if slot2.is_empty():
+		return false
+	var params: Dictionary = slot2.get("params", {})
+	var lock_value: Variant = params.get("lock_slots_while_away", [])
+	if lock_value is Array:
+		for entry in (lock_value as Array):
+			if int(entry) == slot:
+				return true
+	return false
+
+
+func _host_update_guard_and_stamina(
+	peer_id: int,
+	state: Dictionary,
+	guard_held: bool,
+	jump_requested: bool,
+	dodge_requested: bool,
+	delta: float
+) -> void:
+	var guard := _guard_state(state)
+	if guard.is_empty():
+		_host_regen_stamina(state, delta)
+		return
+	var params := _guard_params(guard)
+	var disabled := (
+		float(state.get("stun_timer", 0.0)) > 0.0
+		or float(state.get("knockup_timer", 0.0)) > 0.0
+	)
+	guard.hit_timer = maxf(float(guard.get("hit_timer", 0.0)) - delta, 0.0)
+	guard.parry_timer = maxf(float(guard.get("parry_timer", 0.0)) - delta, 0.0)
+
+	if not guard_held:
+		state.guard_suppressed = false
+
+	if bool(guard.get("active", false)):
+		var cancel_reason := ""
+		if not guard_held:
+			cancel_reason = "release"
+		elif disabled:
+			cancel_reason = "status"
+		elif not bool(state.get("on_ground", false)):
+			cancel_reason = "airborne"
+		if not cancel_reason.is_empty():
+			_host_cancel_guard(state, cancel_reason, cancel_reason != "release")
+
+	if bool(guard.get("active", false)):
+		guard.elapsed = float(guard.get("elapsed", 0.0)) + delta
+		var drain := maxf(float(params.get("hold_drain_per_second", 0.6)), 0.0) * delta
+		state.stamina = maxf(0.0, float(state.get("stamina", 0.0)) - drain)
+		if float(state.stamina) <= 0.0:
+			_host_guard_break(peer_id, state)
+		return
+
+	_host_regen_stamina(state, delta)
+	if not guard_held or bool(state.get("guard_suppressed", false)):
+		return
+	if disabled or jump_requested or dodge_requested:
+		return
+	if not _host_can_enter_guard(state):
+		return
+	var cost := maxf(float(params.get("stamina_cost", 1.0)), 0.0)
+	if float(state.get("stamina", 0.0)) + 0.0001 < cost:
+		if net_log:
+			print("GUARD blocked peer=%d reason=stamina stamina=%.2f cost=%.2f" % [
+				peer_id, float(state.get("stamina", 0.0)), cost
+			])
+		return
+	state.stamina = maxf(0.0, float(state.get("stamina", 0.0)) - cost)
+	guard.active = true
+	guard.elapsed = 0.0
+	guard.hit_timer = 0.0
+	guard.parry_timer = 0.0
+	if net_log:
+		print("GUARD start peer=%d stamina=%.2f cost=%.2f" % [
+			peer_id, float(state.get("stamina", 0.0)), cost
+		])
+	if float(state.get("stamina", 0.0)) <= 0.0:
+		_host_guard_break(peer_id, state)
+
+
+func _host_cancel_guard(state: Dictionary, reason: String, suppress: bool) -> void:
+	var guard := _guard_state(state)
+	if guard.is_empty() or not bool(guard.get("active", false)):
+		return
+	guard.active = false
+	guard.elapsed = 0.0
+	guard.hit_timer = 0.0
+	guard.parry_timer = 0.0
+	if suppress:
+		state.guard_suppressed = true
+	if net_log:
+		print("GUARD end peer=%d reason=%s suppress=%s" % [
+			int(state.get("peer_id", 0)), reason, str(suppress)
+		])
+
+
+func _host_guard_break(peer_id: int, state: Dictionary) -> void:
+	if float(state.get("health", 0.0)) <= 0.0:
+		return
+	if net_log:
+		print("GUARD break peer=%d stun=%.2f" % [peer_id, GUARD_BREAK_STUN])
+	_host_apply_stun(peer_id, GUARD_BREAK_STUN)
+
+
+func _host_guard_info(target_id: int, source_position: Vector3) -> Dictionary:
+	if not player_states.has(target_id) or not players.has(target_id):
+		return {}
+	var state: Dictionary = player_states[target_id]
+	var guard := _guard_state(state)
+	if guard.is_empty() or not bool(guard.get("active", false)):
+		return {}
+	var player: Node3D = players[target_id]
+	var to_source := Vector2(source_position.x - player.position.x, source_position.z - player.position.z)
+	if to_source.length_squared() > 0.0001:
+		var facing := Vector2(-sin(player.rotation.y), -cos(player.rotation.y))
+		if facing.dot(to_source.normalized()) < -0.001:
+			return {}
+	var params := _guard_params(guard)
+	var parry_window := maxf(float(params.get("parry_window", 0.18)), 0.0)
+	return {
+		"parried": float(guard.get("elapsed", 0.0)) <= parry_window,
+		"damage_multiplier": clampf(float(params.get("damage_multiplier", 1.0)), 0.0, 1.0),
+		"reflect_projectiles": bool(params.get("reflect_projectiles", false)),
+		"parry_stun": maxf(float(params.get("parry_stun", 0.0)), 0.0),
+		"parry_knockback_distance": maxf(
+			float(params.get("parry_knockback_distance", 0.0)), 0.0
+		),
+		"params": params
+	}
+
+
+func _host_note_guard_contact(target_id: int, parried: bool) -> void:
+	if not player_states.has(target_id):
+		return
+	var state: Dictionary = player_states[target_id]
+	var guard := _guard_state(state)
+	if guard.is_empty():
+		return
+	guard.hit_timer = maxf(float(guard.get("hit_timer", 0.0)), GUARD_HIT_FEEDBACK_TIME)
+	if parried:
+		guard.parry_timer = maxf(
+			float(guard.get("parry_timer", 0.0)), GUARD_PARRY_FEEDBACK_TIME
+		)
+		_host_register_passive_hit(state, "parry")
+
+
+func _host_apply_parry_penalty(attacker_id: int, parrying_id: int, guard_info: Dictionary) -> void:
+	if not player_states.has(attacker_id) or not player_states.has(parrying_id):
+		return
+	var stun_duration := float(guard_info.get("parry_stun", 0.0))
+	if stun_duration > 0.0:
+		_host_apply_stun(attacker_id, stun_duration)
+	var knockback_distance := float(guard_info.get("parry_knockback_distance", 0.0))
+	if knockback_distance > 0.0 and players.has(attacker_id) and players.has(parrying_id):
+		var attacker: Node3D = players[attacker_id]
+		var parrier: Node3D = players[parrying_id]
+		var direction := Vector2(
+			attacker.position.x - parrier.position.x,
+			attacker.position.z - parrier.position.z
+		)
+		if direction.length_squared() < 0.0001:
+			direction = Vector2(-sin(parrier.rotation.y), -cos(parrier.rotation.y))
+		_host_apply_knockback(attacker_id, knockback_distance, direction)
 
 
 func _is_player_dodging(state: Dictionary) -> bool:
@@ -2355,8 +3593,12 @@ func _host_try_start_dodge(
 		dodge_direction = Vector2(sin(fallback_yaw), cos(fallback_yaw))
 	dodge_direction = dodge_direction.normalized()
 
+	if bool(_guard_state(state).get("active", false)):
+		_host_cancel_guard(state, "dodge", true)
 	if str(state.attack.get("phase", "idle")) != "idle":
 		_host_cancel_attack(state, "dodge")
+	if not bool(state.get("weapon_away", false)):
+		_host_cancel_slot2_action(state, "dodge")
 
 	var player: Node3D = players[peer_id]
 	var start := player.position
@@ -2414,11 +3656,93 @@ func _host_cancel_dodge(state: Dictionary, reason: String) -> void:
 	state.dodge_elapsed = 0.0
 
 
+func _host_apply_knockback(
+	peer_id: int,
+	distance: float,
+	direction: Vector2,
+	duration: float = KNOCKBACK_DURATION_DEFAULT
+) -> void:
+	if distance <= 0.0 or not players.has(peer_id) or not player_states.has(peer_id):
+		return
+	var state: Dictionary = player_states[peer_id]
+	if float(state.get("health", 0.0)) <= 0.0:
+		return
+	var player: Node3D = players[peer_id]
+	var push_direction := direction.limit_length(1.0)
+	if push_direction.length_squared() < 0.0001:
+		push_direction = Vector2(-sin(player.rotation.y), -cos(player.rotation.y))
+	push_direction = push_direction.normalized()
+	var start := player.position
+	var end := start + Vector3(push_direction.x, 0.0, push_direction.y) * distance
+	end.x = clampf(end.x, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
+	end.z = clampf(end.z, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
+	end.y = start.y
+	var safe_duration := maxf(duration, 0.001)
+	state.knockback_duration = safe_duration
+	state.knockback_elapsed = 0.0
+	state.knockback_timer = safe_duration
+	state.knockback_start = start
+	state.knockback_end = end
+	if net_log:
+		print("MATCH knockback t=%.3f target=%d distance=%.2f duration=%.2f" % [
+			Time.get_ticks_msec() / 1000.0, peer_id, distance, safe_duration
+		])
+
+
+func _host_update_knockback(
+	peer_id: int,
+	state: Dictionary,
+	player: Node3D,
+	delta: float
+) -> bool:
+	var duration := float(state.get("knockback_duration", 0.0))
+	if duration <= 0.0 or float(state.get("knockback_timer", 0.0)) <= 0.0:
+		return false
+	var elapsed := minf(float(state.get("knockback_elapsed", 0.0)) + delta, duration)
+	var start: Vector3 = state.get("knockback_start", player.position)
+	var end: Vector3 = state.get("knockback_end", player.position)
+	var weight := clampf(elapsed / duration, 0.0, 1.0)
+	player.position.x = lerp(float(start.x), float(end.x), weight)
+	player.position.z = lerp(float(start.z), float(end.z), weight)
+	state.knockback_elapsed = elapsed
+	state.knockback_timer = maxf(duration - elapsed, 0.0)
+	if elapsed >= duration:
+		state.knockback_elapsed = 0.0
+		state.knockback_duration = 0.0
+		state.knockback_start = Vector3.ZERO
+		state.knockback_end = Vector3.ZERO
+		if net_log:
+			print("MATCH knockback_end t=%.3f target=%d" % [
+				Time.get_ticks_msec() / 1000.0, peer_id
+			])
+	return true
+
+
 func _request_attack() -> void:
 	if role == "host":
 		local_attack_queued = true
 	elif role == "client":
 		network.submit_attack()
+
+
+func _request_skill2() -> void:
+	if role == "host":
+		local_skill2_queued = true
+	elif role == "client":
+		network.submit_skill2()
+
+
+func _is_local_guard_held() -> bool:
+	if test_guard_override:
+		return test_guard_held
+	if _is_text_input_focused():
+		return false
+	return Input.is_physical_key_pressed(KEY_E)
+
+
+func _is_text_input_focused() -> bool:
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	return focus_owner is LineEdit
 
 
 func _request_dodge() -> void:
@@ -2450,6 +3774,21 @@ func _host_try_start_attack(peer_id: int) -> void:
 		return
 	if _is_player_dodging(state):
 		return
+	if _host_slot_locked_while_away(state, 1):
+		if net_log:
+			print("MATCH action_blocked peer=%d reason=weapon_away" % peer_id)
+		return
+	if bool(_guard_state(state).get("active", false)):
+		if net_log:
+			print("MATCH action_blocked peer=%d reason=guard" % peer_id)
+		return
+	var slot2: Dictionary = state.get("slot2", {})
+	if not slot2.is_empty() and str(slot2.get("phase", "idle")) != "idle":
+		if net_log:
+			print("MATCH action_blocked peer=%d reason=slot2_phase=%s" % [
+				peer_id, str(slot2.get("phase", "idle"))
+			])
+		return
 	var attack: Dictionary = state.attack
 	if str(attack.get("mode", "")) == "blade_combo":
 		_host_blade_handle_attack_request(peer_id, state, attack)
@@ -2474,7 +3813,9 @@ func _host_update_attacks(delta: float) -> void:
 	for peer_id in player_states:
 		var state: Dictionary = player_states[peer_id]
 		var attack: Dictionary = state.attack
-		attack.cooldown = maxf(0.0, float(attack.cooldown) - delta)
+		attack.cooldown = maxf(
+			0.0, float(attack.cooldown) - delta * _passive_cooldown_rate(state)
+		)
 		if attack.phase == "idle":
 			continue
 		if round_over or match_over or state.health <= 0.0:
@@ -2487,6 +3828,175 @@ func _host_update_attacks(delta: float) -> void:
 			_host_update_staff_attack(peer_id, state, attack, delta)
 		else:
 			_host_update_melee_attack(peer_id, state, attack, delta)
+
+
+func _host_try_start_skill2(peer_id: int) -> void:
+	if role != "host" or round_over or match_over:
+		return
+	if not player_states.has(peer_id):
+		return
+	var state: Dictionary = player_states[peer_id]
+	if float(state.get("health", 0.0)) <= 0.0:
+		return
+	if float(state.get("stun_timer", 0.0)) > 0.0 or float(state.get("knockup_timer", 0.0)) > 0.0:
+		return
+	if _is_player_dodging(state):
+		return
+	if bool(_guard_state(state).get("active", false)):
+		return
+	var slot2: Dictionary = state.get("slot2", {})
+	if slot2.is_empty():
+		return
+	if str(slot2.get("phase", "idle")) != "idle" or float(slot2.get("cooldown", 0.0)) > 0.0:
+		return
+	if str(state.get("attack", {}).get("phase", "idle")) != "idle":
+		if net_log:
+			print("MATCH action_blocked peer=%d reason=slot1_phase" % peer_id)
+		return
+	if bool(state.get("weapon_away", false)):
+		return
+	var mode := str(slot2.get("mode", ""))
+	if mode == "boomerang_blade":
+		var params: Dictionary = slot2.get("params", {})
+		slot2.action = "boomerang"
+		slot2.stage = 0
+		slot2.did_hit = false
+		slot2.projectile_id = 0
+		slot2.cooldown = float(slot2.get("cooldown_duration", 0.0))
+		_host_enter_slot2_phase(slot2, "startup", float(params.get("startup", 0.0)))
+		if net_log:
+			print("SKILL2 peer=%d mode=boomerang start cooldown=%.2f" % [
+				peer_id, float(slot2.cooldown)
+			])
+	elif mode == "staff_sweep":
+		var params: Dictionary = slot2.get("params", {})
+		slot2.action = "sweep"
+		slot2.stage = 0
+		slot2.did_hit = false
+		slot2.cooldown = float(slot2.get("cooldown_duration", 0.0))
+		_host_enter_slot2_phase(slot2, "startup", float(params.get("startup", 0.0)))
+		if net_log:
+			print("SKILL2 peer=%d mode=staff_sweep start cooldown=%.2f" % [
+				peer_id, float(slot2.cooldown)
+			])
+
+
+func _host_enter_slot2_phase(slot2: Dictionary, phase: String, duration: float) -> void:
+	var safe_duration := maxf(duration, 0.0)
+	slot2.phase = phase
+	slot2.timer = safe_duration
+	slot2.phase_elapsed = 0.0
+	slot2.phase_duration = safe_duration
+	if phase == "active":
+		slot2.did_hit = false
+
+
+func _host_update_slot2_actions(delta: float) -> void:
+	for peer_id in player_states:
+		var state: Dictionary = player_states[peer_id]
+		var slot2: Dictionary = state.get("slot2", {})
+		if slot2.is_empty():
+			continue
+		slot2.cooldown = maxf(
+			0.0, float(slot2.get("cooldown", 0.0)) - delta * _passive_cooldown_rate(state)
+		)
+		var phase := str(slot2.get("phase", "idle"))
+		if phase == "idle":
+			continue
+		if (
+			round_over
+			or match_over
+			or float(state.get("health", 0.0)) <= 0.0
+		):
+			_host_cancel_slot2_action(state, "round_over")
+			continue
+
+		slot2.phase_elapsed = minf(
+			float(slot2.get("phase_elapsed", 0.0)) + delta,
+			float(slot2.get("phase_duration", 0.0))
+		)
+		slot2.timer = float(slot2.get("timer", 0.0)) - delta
+		var mode := str(slot2.get("mode", ""))
+		if mode == "boomerang_blade":
+			if phase == "startup" and float(slot2.timer) <= 0.0:
+				_host_launch_boomerang_projectile(peer_id, state, slot2)
+			elif phase == "away":
+				if not _host_find_boomerang_projectile(peer_id):
+					_host_cancel_slot2_action(state, "missing_projectile")
+			elif phase == "recovery" and float(slot2.timer) <= 0.0:
+				_host_cancel_slot2_action(state, "recovery_done")
+		elif mode == "staff_sweep":
+			if phase == "startup" and float(slot2.timer) <= 0.0:
+				var sweep_params: Dictionary = slot2.get("params", {})
+				_host_enter_slot2_phase(slot2, "active", float(sweep_params.get("active", 0.0)))
+			elif phase == "active":
+				if not bool(slot2.get("did_hit", false)):
+					var hit_params: Dictionary = slot2.get("params", {})
+					_host_try_hit_with_params(peer_id, hit_params, slot2)
+					if (
+						round_over
+						or match_over
+						or str(slot2.get("phase", "idle")) != "active"
+					):
+						continue
+				if float(slot2.timer) <= 0.0:
+					var sweep_params: Dictionary = slot2.get("params", {})
+					_host_enter_slot2_phase(
+						slot2, "recovery", float(sweep_params.get("recovery", 0.0))
+					)
+			elif phase == "recovery" and float(slot2.timer) <= 0.0:
+				_host_cancel_slot2_action(state, "recovery_done")
+
+
+func _host_reset_slot2_action(slot2: Dictionary) -> void:
+	slot2.action = "idle"
+	slot2.phase = "idle"
+	slot2.stage = 0
+	slot2.timer = 0.0
+	slot2.phase_elapsed = 0.0
+	slot2.phase_duration = 0.0
+	slot2.did_hit = false
+	slot2.projectile_id = 0
+
+
+func _host_cancel_slot2_action(state: Dictionary, reason: String) -> void:
+	var slot2: Dictionary = state.get("slot2", {})
+	if slot2.is_empty() or str(slot2.get("phase", "idle")) == "idle":
+		return
+	var mode := str(slot2.get("mode", ""))
+	var was_away := bool(state.get("weapon_away", false))
+	if mode == "boomerang_blade" and was_away:
+		_host_remove_boomerang_projectiles(int(state.get("peer_id", 0)))
+	state.weapon_away = false
+	_host_reset_slot2_action(slot2)
+	if net_log:
+		print("SKILL2 end peer=%d mode=%s reason=%s" % [
+			int(state.get("peer_id", 0)), mode, reason
+		])
+
+
+func _host_find_boomerang_projectile(owner_id: int) -> bool:
+	for projectile_id in host_projectiles:
+		var projectile: Dictionary = host_projectiles[projectile_id]
+		if (
+			str(projectile.get("kind", "")) == "boomerang"
+			and int(projectile.get("owner", 0)) == owner_id
+		):
+			return true
+	return false
+
+
+func _host_remove_boomerang_projectiles(owner_id: int) -> void:
+	var remove_ids: Array = []
+	for projectile_id in host_projectiles:
+		var projectile: Dictionary = host_projectiles[projectile_id]
+		if (
+			str(projectile.get("kind", "")) == "boomerang"
+			and int(projectile.get("owner", 0)) == owner_id
+		):
+			remove_ids.append(projectile_id)
+	for projectile_id in remove_ids:
+		host_projectiles.erase(projectile_id)
 
 
 func _host_update_melee_attack(
@@ -2599,6 +4109,7 @@ func _host_update_staff_attack(
 		_host_reset_attack_state(attack)
 	elif phase == "dash":
 		_staff_log("peer=%d dash_done" % peer_id)
+		_host_trigger_empowered_cast(state, "backdash_complete")
 		_host_reset_attack_state(attack)
 
 
@@ -2939,7 +4450,11 @@ func _blade_log(message: String) -> void:
 		print("BLADE t=%.3f %s" % [Time.get_ticks_msec() / 1000.0, message])
 
 
-func _host_try_hit_with_params(attacker_id: int, hit_params: Dictionary) -> void:
+func _host_try_hit_with_params(
+	attacker_id: int,
+	hit_params: Dictionary,
+	action_override: Dictionary = {}
+) -> void:
 	var target_id := _opponent_of(attacker_id)
 	if target_id == 0 or not players.has(attacker_id) or not players.has(target_id):
 		return
@@ -2951,6 +4466,8 @@ func _host_try_hit_with_params(attacker_id: int, hit_params: Dictionary) -> void
 	if _is_player_dodging(target_state):
 		return
 	var attack: Dictionary = attacker_state.attack
+	if not action_override.is_empty():
+		attack = action_override
 	var attacker: Node3D = players[attacker_id]
 	var target: Node3D = players[target_id]
 
@@ -2987,25 +4504,78 @@ func _host_try_hit_with_params(attacker_id: int, hit_params: Dictionary) -> void
 		return
 
 	var damage := float(hit_params.get("damage", 0.0))
-	target_state.health = maxf(0.0, float(target_state.health) - damage)
 	attack.did_hit = true
+	var hit_direction := target.position - attacker.position
+	hit_direction.y = 0.0
+	var guard_info := _host_guard_info(target_id, attacker.position)
+	if not guard_info.is_empty():
+		var parried := bool(guard_info.get("parried", false))
+		_host_note_guard_contact(target_id, parried)
+		_host_spawn_guard_effect(target_id, parried)
+		if parried:
+			if net_log:
+				print("GUARD parry source=melee target=%d attacker=%d" % [
+					target_id, attacker_id
+				])
+			_host_apply_parry_penalty(attacker_id, target_id, guard_info)
+			return
+		var guarded_damage := damage * float(guard_info.get("damage_multiplier", 1.0))
+		if guarded_damage > 0.0:
+			target_state.health = maxf(0.0, float(target_state.health) - guarded_damage)
+			if net_log:
+				print(
+					"GUARD block source=melee target=%d attacker=%d damage=%.1f target_hp=%.1f"
+					% [target_id, attacker_id, guarded_damage, float(target_state.health)]
+				)
+			_trigger_hit_feedback(target_id, attacker_id, guarded_damage, hit_direction, "guard")
+			_host_register_passive_hit(
+				attacker_state, _melee_passive_source(attacker_state, attack)
+			)
+			if float(target_state.health) <= 0.0:
+				_host_round_over(attacker_id, target_id)
+		return
+
+	target_state.health = maxf(0.0, float(target_state.health) - damage)
 	if net_log:
 		var detail := ""
-		if str(attack.get("mode", "")) == "blade_combo":
+		var mode := str(attack.get("mode", ""))
+		if mode == "blade_combo":
 			detail = " action=%s stage=%d" % [
 				str(attack.get("action", "?")), int(attack.get("stage", 0)) + 1
 			]
+		elif mode == "staff_sweep":
+			detail = " action=sweep"
 		print("MATCH hit %d -> %d damage=%.1f target_hp=%.1f%s" % [
 			attacker_id, target_id, damage, target_state.health, detail
 		])
 
-	var hit_direction := target.position - attacker.position
-	hit_direction.y = 0.0
 	_trigger_hit_feedback(target_id, attacker_id, damage, hit_direction, "melee")
+	_host_register_passive_hit(attacker_state, _melee_passive_source(attacker_state, attack))
 	if target_state.health <= 0.0:
 		_host_round_over(attacker_id, target_id)
 	else:
 		_host_apply_on_hit_status(target_id, hit_params)
+		var knockback_distance := maxf(float(hit_params.get("knockback_distance", 0.0)), 0.0)
+		if knockback_distance > 0.0:
+			_host_apply_knockback(
+				target_id,
+				knockback_distance,
+				Vector2(hit_direction.x, hit_direction.z),
+				float(hit_params.get("knockback_duration", KNOCKBACK_DURATION_DEFAULT))
+			)
+
+
+func _melee_passive_source(attacker_state: Dictionary, action: Dictionary) -> String:
+	var mode := str(action.get("mode", ""))
+	if mode == "blade_combo":
+		if str(action.get("action", "")) == "aerial":
+			return "warrior_sword:aerial"
+		return "warrior_sword:ground:%d" % int(action.get("stage", 0))
+	if mode == "staff_sweep":
+		return "staff_sweep"
+	var module: Dictionary = action.get("module", {})
+	var module_id := str(module.get("id", mode))
+	return "%s:%s" % [str(attacker_state.get("character_id", "?")), module_id]
 
 
 func _host_apply_on_hit_status(target_id: int, hit_config: Dictionary) -> void:
@@ -3036,6 +4606,8 @@ func _host_apply_status(target_id: int, status_name: String, duration: float) ->
 
 func _host_apply_stun(target_id: int, duration: float) -> void:
 	var state: Dictionary = player_states[target_id]
+	_host_cancel_guard(state, "stun", true)
+	_host_cancel_slot2_action(state, "stun")
 	_host_cancel_attack(state, "stun")
 	_host_cancel_dodge(state, "stun")
 	var was_crouching := bool(state.crouching)
@@ -3054,6 +4626,8 @@ func _host_apply_stun(target_id: int, duration: float) -> void:
 func _host_apply_knockup(target_id: int, duration: float) -> void:
 	var state: Dictionary = player_states[target_id]
 	var player: Node3D = players[target_id]
+	_host_cancel_guard(state, "knockup", true)
+	_host_cancel_slot2_action(state, "knockup")
 	_host_cancel_attack(state, "knockup")
 	_host_cancel_dodge(state, "knockup")
 	var safe_duration := maxf(duration, 0.001)
@@ -3085,7 +4659,10 @@ func _host_round_over(winner_id: int, loser_id: int) -> void:
 	if player_states.has(winner_id):
 		player_states[winner_id].score = int(player_states[winner_id].score) + 1
 	for peer_id in player_states:
-		_host_reset_attack_state(player_states[peer_id].attack)
+		var round_state: Dictionary = player_states[peer_id]
+		_host_cancel_guard(round_state, "round_over", false)
+		_host_cancel_slot2_action(round_state, "round_over")
+		_host_reset_attack_state(round_state.attack)
 	_clear_projectiles()
 
 	if player_states.has(winner_id) and int(player_states[winner_id].score) >= WINS_NEEDED:
@@ -3154,12 +4731,14 @@ func _update_match_ui() -> void:
 		]
 		host_stamina_bar.max_value = float(host_state.get("max_stamina", DEFAULT_MAX_STAMINA))
 		host_stamina_bar.value = float(host_state.get("stamina", 0.0))
+		host_skill_label.text = _skill_hud_text(host_state)
 	else:
 		host_health_label.text = "Host"
 		host_health_bar.value = 0.0
 		host_stamina_label.text = "Host stamina"
 		host_stamina_bar.max_value = DEFAULT_MAX_STAMINA
 		host_stamina_bar.value = 0.0
+		host_skill_label.text = "Q ready"
 
 	if not client_state.is_empty():
 		client_health_label.text = "Client · %s  %d/%d" % [
@@ -3173,12 +4752,14 @@ func _update_match_ui() -> void:
 		]
 		client_stamina_bar.max_value = float(client_state.get("max_stamina", DEFAULT_MAX_STAMINA))
 		client_stamina_bar.value = float(client_state.get("stamina", 0.0))
+		client_skill_label.text = _skill_hud_text(client_state)
 	else:
 		client_health_label.text = "Client — waiting"
 		client_health_bar.value = 0.0
 		client_stamina_label.text = "Client stamina"
 		client_stamina_bar.max_value = DEFAULT_MAX_STAMINA
 		client_stamina_bar.value = 0.0
+		client_skill_label.text = "Q ready"
 
 	score_label.text = _score_text()
 	round_label.text = "ROUND %d" % round_number
@@ -3190,7 +4771,42 @@ func _update_match_ui() -> void:
 	elif round_over:
 		result_label.text = "Round %d — %s wins." % [round_number, _player_side_name(round_winner)]
 	else:
-		result_label.text = "LMB attack. First to %d rounds." % WINS_NEEDED
+		result_label.text = "LMB attack, Q slot 2, hold E guard. First to %d rounds." % WINS_NEEDED
+
+
+func _skill_hud_text(state: Dictionary) -> String:
+	var parts := PackedStringArray()
+	var slot2: Dictionary = state.get("slot2", {})
+	var cooldown := float(slot2.get("cooldown", 0.0)) if not slot2.is_empty() else 0.0
+	if cooldown > 0.001:
+		parts.append("Q %.1fs" % cooldown)
+	else:
+		parts.append("Q ready")
+	var passive := _passive_state(state)
+	var passive_kind := str(passive.get("kind", ""))
+	if passive_kind == "combo_momentum":
+		var params: Dictionary = passive.get("params", {})
+		var max_stacks := int(params.get("max_stacks", 3))
+		var timers := float(passive.get("timer", 0.0))
+		if timers > 0.0:
+			parts.append("Wind %d/%d %.1fs" % [
+				int(passive.get("stacks", 0)), max_stacks, timers
+			])
+		else:
+			parts.append("Wind 0/%d" % max_stacks)
+	elif passive_kind == "empowered_cast":
+		var moon_timer := float(passive.get("timer", 0.0))
+		if moon_timer > 0.0:
+			parts.append("Moon %.1fs" % moon_timer)
+		else:
+			parts.append("Moon -")
+	var guard := _guard_state(state)
+	if bool(guard.get("active", false)):
+		if float(guard.get("parry_timer", 0.0)) > 0.0:
+			parts.append("PARRY")
+		else:
+			parts.append("GUARD")
+	return " · ".join(parts)
 
 
 func _attack_animation_snapshot(attack: Dictionary) -> Dictionary:
@@ -3252,6 +4868,79 @@ func _apply_remote_attack_animation(peer_id: int, animation_value: Variant) -> v
 			])
 
 
+func _skill_animation_snapshot(slot2: Dictionary) -> Dictionary:
+	if slot2.is_empty():
+		return {
+			"action": "idle",
+			"stage": 0,
+			"phase": "idle",
+			"elapsed": 0.0,
+			"duration": 0.0
+		}
+	var phase := str(slot2.get("phase", "idle"))
+	var action := str(slot2.get("action", "idle"))
+	if phase == "idle":
+		action = "idle"
+	return {
+		"action": action,
+		"stage": int(slot2.get("stage", 0)),
+		"phase": phase,
+		"elapsed": float(slot2.get("phase_elapsed", 0.0)),
+		"duration": float(slot2.get("phase_duration", 0.0))
+	}
+
+
+func _apply_remote_skill_animation(peer_id: int, animation_value: Variant) -> void:
+	if not player_states.has(peer_id) or not (animation_value is Dictionary):
+		return
+	var state: Dictionary = player_states[peer_id]
+	var slot2: Dictionary = state.get("slot2", {})
+	if slot2.is_empty():
+		return
+	var animation: Dictionary = animation_value
+	var old_action := str(slot2.get("action", "idle"))
+	var old_stage := int(slot2.get("stage", 0))
+	var old_phase := str(slot2.get("phase", "idle"))
+	var new_action := str(animation.get("action", "idle"))
+	var new_stage := int(animation.get("stage", 0))
+	var new_phase := str(animation.get("phase", "idle"))
+	var changed := (
+		new_action != old_action
+		or new_stage != old_stage
+		or new_phase != old_phase
+	)
+	slot2.action = new_action
+	slot2.stage = new_stage
+	slot2.phase = new_phase
+	slot2.phase_duration = float(animation.get("duration", 0.0))
+	if changed:
+		slot2.phase_elapsed = float(animation.get("elapsed", 0.0))
+	else:
+		slot2.phase_elapsed = clampf(
+			float(slot2.get("phase_elapsed", 0.0)),
+			0.0,
+			float(slot2.phase_duration)
+		)
+	if changed and net_log and new_action != "idle":
+		print("MATCH remote skill2 peer=%d mode=%s action=%s phase=%s" % [
+			peer_id, str(slot2.get("mode", "")), new_action, new_phase
+		])
+
+
+func _apply_remote_guard(peer_id: int, guard_value: Variant) -> void:
+	if not player_states.has(peer_id) or not (guard_value is Dictionary):
+		return
+	var state: Dictionary = player_states[peer_id]
+	var guard := _guard_state(state)
+	if guard.is_empty():
+		return
+	var info: Dictionary = guard_value
+	guard.active = bool(info.get("active", false))
+	guard.elapsed = maxf(float(info.get("elapsed", 0.0)), 0.0)
+	guard.hit_timer = maxf(float(info.get("hit", 0.0)), 0.0)
+	guard.parry_timer = maxf(float(info.get("parry", 0.0)), 0.0)
+
+
 func _broadcast_snapshot() -> void:
 	if player_states.is_empty():
 		return
@@ -3283,7 +4972,35 @@ func _broadcast_snapshot() -> void:
 		"round_winner": round_winner
 	}
 	network.broadcast_state(snapshot)
+	network.broadcast_skill_state(_skill_state_snapshot())
 	_update_match_ui()
+
+
+func _skill_state_snapshot() -> Dictionary:
+	var player_payload := {}
+	for peer_id in player_states:
+		var state: Dictionary = player_states[peer_id]
+		var slot2: Dictionary = state.get("slot2", {})
+		var guard := _guard_state(state)
+		var passive := _passive_state(state)
+		var guard_active := bool(guard.get("active", false))
+		player_payload[peer_id] = {
+			"skill_anim": _skill_animation_snapshot(slot2),
+			"cooldown2": float(slot2.get("cooldown", 0.0)) if not slot2.is_empty() else 0.0,
+			"weapon_away": bool(state.get("weapon_away", false)),
+			"guard": {
+				"active": guard_active,
+				"elapsed": float(guard.get("elapsed", 0.0)),
+				"hit": float(guard.get("hit_timer", 0.0)),
+				"parry": float(guard.get("parry_timer", 0.0))
+			},
+			"passive_stacks": int(passive.get("stacks", 0)),
+			"passive_timer": float(passive.get("timer", 0.0))
+		}
+	return {
+		"players": player_payload,
+		"round": round_number
+	}
 
 
 func _input(event: InputEvent) -> void:
@@ -3330,6 +5047,9 @@ func _input(event: InputEvent) -> void:
 			stance_toggle_pressed = true
 		elif role == "client":
 			network.submit_stance_toggle()
+	elif key == KEY_Q:
+		if not _is_text_input_focused():
+			_request_skill2()
 	elif key == KEY_R:
 		_request_rematch()
 	elif key == KEY_ESCAPE:
@@ -3363,7 +5083,8 @@ func _physics_process(delta: float) -> void:
 			local_dodge_direction = Vector2.ZERO
 			_host_apply_input(
 				local_id, _get_local_world_move(), _get_local_yaw(),
-				local_jump, local_stance_toggle, local_dodge, local_dodge_dir, delta
+				local_jump, local_stance_toggle, local_dodge, local_dodge_dir,
+				_is_local_guard_held(), delta
 			)
 			if remote_peer_id != 0:
 				var remote_jump := remote_jump_pressed
@@ -3376,7 +5097,8 @@ func _physics_process(delta: float) -> void:
 				remote_dodge_direction = Vector2.ZERO
 				_host_apply_input(
 					remote_peer_id, remote_move, remote_yaw,
-					remote_jump, remote_stance_toggle, remote_dodge, remote_dodge_dir, delta
+					remote_jump, remote_stance_toggle, remote_dodge, remote_dodge_dir,
+					remote_guard_held, delta
 				)
 			if local_attack_queued:
 				local_attack_queued = false
@@ -3385,6 +5107,13 @@ func _physics_process(delta: float) -> void:
 				remote_attack_queued = false
 				if remote_peer_id != 0:
 					_host_try_start_attack(remote_peer_id)
+			if local_skill2_queued:
+				local_skill2_queued = false
+				_host_try_start_skill2(local_id)
+			if remote_skill2_queued:
+				remote_skill2_queued = false
+				if remote_peer_id != 0:
+					_host_try_start_skill2(remote_peer_id)
 		else:
 			jump_pressed = false
 			stance_toggle_pressed = false
@@ -3392,11 +5121,14 @@ func _physics_process(delta: float) -> void:
 			remote_stance_toggle_pressed = false
 			local_attack_queued = false
 			remote_attack_queued = false
+			local_skill2_queued = false
+			remote_skill2_queued = false
 			local_dodge_queued = false
 			local_dodge_direction = Vector2.ZERO
 			remote_dodge_queued = false
 			remote_dodge_direction = Vector2.ZERO
 		_host_update_attacks(delta)
+		_host_update_slot2_actions(delta)
 		_host_update_projectiles(delta)
 		_host_advance_rounds(delta)
 		snapshot_accumulator += delta
@@ -3406,7 +5138,8 @@ func _physics_process(delta: float) -> void:
 	elif role == "client":
 		network.submit_input({
 			"move": _get_local_world_move(),
-			"yaw": _get_local_yaw()
+			"yaw": _get_local_yaw(),
+			"guard_held": _is_local_guard_held()
 		})
 
 
@@ -3446,6 +5179,16 @@ func _process(delta: float) -> void:
 						float(attack.phase_elapsed) + delta,
 						float(attack.phase_duration)
 					)
+				var slot2: Dictionary = state.get("slot2", {})
+				if (
+					not slot2.is_empty()
+					and str(slot2.get("phase", "idle")) != "idle"
+					and float(slot2.get("phase_duration", 0.0)) > 0.0
+				):
+					slot2.phase_elapsed = minf(
+						float(slot2.get("phase_elapsed", 0.0)) + delta,
+						float(slot2.get("phase_duration", 0.0))
+					)
 			for projectile_id in remote_projectiles:
 				var projectile: Dictionary = remote_projectiles[projectile_id]
 				var position: Vector3 = projectile.get("position", Vector3.ZERO)
@@ -3454,6 +5197,7 @@ func _process(delta: float) -> void:
 
 	for peer_id in player_visuals:
 		_update_weapon_visual(peer_id)
+		_update_guard_visual(peer_id)
 
 	_update_combat_feedback(delta)
 	_sync_projectile_visuals()
@@ -3743,15 +5487,270 @@ func _run_blue_test(scenario: String) -> void:
 				float(dodge_state.get("health", 0.0)),
 				float(dodge_state.get("stamina", 0.0))
 			])
+		"boomerang":
+			camera_yaw = -PI / 2.0
+			_request_skill2()
+			await get_tree().create_timer(0.20).timeout
+			_request_attack()
+			await get_tree().create_timer(0.05).timeout
+			var lock_state: Dictionary = player_states.get(local_id, {})
+			var lock_slot2: Dictionary = lock_state.get("slot2", {})
+			_blade_log("TEST_BLUE boomerang lock-check attack_phase=%s slot2_phase=%s away=%s cooldown=%.2f" % [
+				str(lock_state.get("attack", {}).get("phase", "?")),
+				str(lock_slot2.get("phase", "?")),
+				str(lock_state.get("weapon_away", false)),
+				float(lock_slot2.get("cooldown", 0.0))
+			])
+			await get_tree().create_timer(0.85).timeout
+		"close":
+			camera_yaw = -PI / 2.0
+			has_test_input = true
+			test_input = Vector2(1.0, 0.0)
+			await get_tree().create_timer(0.40).timeout
+			has_test_input = false
+			test_input = Vector2.ZERO
+			await get_tree().create_timer(1.20).timeout
+		"guard-orb":
+			camera_yaw = -PI / 2.0
+			test_guard_override = true
+			test_guard_held = true
+			await get_tree().create_timer(1.25).timeout
+			var guarded_state: Dictionary = player_states.get(local_id, {})
+			var guarded_guard := _guard_state(guarded_state)
+			_blade_log("TEST_BLUE guard-orb hp=%.1f stun=%.2f guard=%s hit=%.2f stamina=%.2f" % [
+				float(guarded_state.get("health", 0.0)),
+				float(guarded_state.get("stun_timer", 0.0)),
+				str(bool(guarded_guard.get("active", false))),
+				float(guarded_guard.get("hit_timer", 0.0)),
+				float(guarded_state.get("stamina", 0.0))
+			])
+			test_guard_held = false
+			test_guard_override = false
+			await get_tree().create_timer(0.25).timeout
+		"guard-parry":
+			camera_yaw = -PI / 2.0
+			test_guard_override = true
+			test_guard_held = false
+			var detect_wait := 0.0
+			var guard_started := false
+			while detect_wait < 1.8:
+				await get_tree().create_timer(0.01).timeout
+				detect_wait += 0.01
+				if _host_has_incoming_orb(local_id, 1.8):
+					test_guard_held = true
+					guard_started = true
+					break
+			await get_tree().create_timer(0.45).timeout
+			var parry_state: Dictionary = player_states.get(local_id, {})
+			var parry_guard := _guard_state(parry_state)
+			var parry_target: Dictionary = player_states.get(remote_peer_id, {})
+			var parry_passive := _passive_state(parry_state)
+			_blade_log("TEST_BLUE guard-parry started=%s hp=%.1f stun=%.2f guard=%s parry_timer=%.2f target_stun=%.2f passive=%d/%.2f stamina=%.2f" % [
+				str(guard_started),
+				float(parry_state.get("health", 0.0)),
+				float(parry_state.get("stun_timer", 0.0)),
+				str(bool(parry_guard.get("active", false))),
+				float(parry_guard.get("parry_timer", 0.0)),
+				float(parry_target.get("stun_timer", 0.0)),
+				int(parry_passive.get("stacks", 0)),
+				float(parry_passive.get("timer", 0.0)),
+				float(parry_state.get("stamina", 0.0))
+			])
+			test_guard_held = false
+			test_guard_override = false
+			await get_tree().create_timer(0.25).timeout
+		"guard-break":
+			camera_yaw = -PI / 2.0
+			var break_state: Dictionary = player_states.get(local_id, {})
+			break_state.stamina = 1.5
+			test_guard_override = true
+			test_guard_held = true
+			await get_tree().create_timer(0.10).timeout
+			var break_guard := _guard_state(break_state)
+			_blade_log("TEST_BLUE guard-break start active=%s stamina=%.2f" % [
+				str(bool(break_guard.get("active", false))),
+				float(break_state.get("stamina", 0.0))
+			])
+			var break_wait := 0.0
+			while break_wait < 1.8:
+				await get_tree().create_timer(0.02).timeout
+				break_wait += 0.02
+				break_guard = _guard_state(break_state)
+				if (
+					not bool(break_guard.get("active", false))
+					and float(break_state.get("stun_timer", 0.0)) > 0.0
+				):
+					break
+			_blade_log("TEST_BLUE guard-break result active=%s stamina=%.2f stun=%.2f suppressed=%s waited=%.2f" % [
+				str(bool(break_guard.get("active", false))),
+				float(break_state.get("stamina", 0.0)),
+				float(break_state.get("stun_timer", 0.0)),
+				str(bool(break_state.get("guard_suppressed", false))),
+				break_wait
+			])
+			test_guard_held = false
+			test_guard_override = false
+			await get_tree().create_timer(0.25).timeout
+		"reflect-guard":
+			camera_yaw = -PI / 2.0
+			var synth_wait := 0.0
+			var synth_spawned := false
+			while synth_wait < 1.6:
+				await get_tree().create_timer(0.02).timeout
+				synth_wait += 0.02
+				var synth_target: Dictionary = player_states.get(remote_peer_id, {})
+				var synth_guard := _guard_state(synth_target)
+				if (
+					bool(synth_guard.get("active", false))
+					and float(synth_guard.get("elapsed", 0.0)) <= 0.16
+				):
+					_host_spawn_test_orb_toward(remote_peer_id, local_id, 1.2)
+					synth_spawned = true
+					break
+			await get_tree().create_timer(0.55).timeout
+			var synth_host: Dictionary = player_states.get(local_id, {})
+			var synth_red_guard := _guard_state(
+				player_states.get(remote_peer_id, {})
+			)
+			_blade_log("TEST_BLUE reflect-guard spawned=%s hp=%.1f stun=%.2f red_guard=%s red_hp=%.1f" % [
+				str(synth_spawned),
+				float(synth_host.get("health", 0.0)),
+				float(synth_host.get("stun_timer", 0.0)),
+				str(bool(synth_red_guard.get("active", false))),
+				float(player_states.get(remote_peer_id, {}).get("health", 0.0))
+			])
+			await get_tree().create_timer(0.40).timeout
+		"guard-back":
+			camera_yaw = PI / 2.0
+			test_guard_override = true
+			test_guard_held = true
+			await get_tree().create_timer(0.75).timeout
+			var back_state: Dictionary = player_states.get(local_id, {})
+			var back_guard := _guard_state(back_state)
+			_blade_log("TEST_BLUE guard-back hp=%.1f stun=%.2f guard=%s stamina=%.2f" % [
+				float(back_state.get("health", 0.0)),
+				float(back_state.get("stun_timer", 0.0)),
+				str(bool(back_guard.get("active", false))),
+				float(back_state.get("stamina", 0.0))
+			])
+			test_guard_held = false
+			test_guard_override = false
+			await get_tree().create_timer(0.25).timeout
+		"wind-speed":
+			camera_yaw = -PI / 2.0
+			_request_skill2()
+			await get_tree().create_timer(0.95).timeout
+			var speed_state: Dictionary = player_states.get(local_id, {})
+			var speed_slot2: Dictionary = speed_state.get("slot2", {})
+			var speed_passive := _passive_state(speed_state)
+			var cooldown_before := float(speed_slot2.get("cooldown", 0.0))
+			var move_before: Vector3 = players[local_id].position
+			has_test_input = true
+			test_input = Vector2(0.0, 1.0)
+			await get_tree().create_timer(0.25).timeout
+			has_test_input = false
+			test_input = Vector2.ZERO
+			var move_after: Vector3 = players[local_id].position
+			var cooldown_after := float(speed_slot2.get("cooldown", 0.0))
+			_blade_log("TEST_BLUE wind-speed stacks=%d move=(%.2f,%.2f) speed=%.2f cooldown_delta=%.2f" % [
+				int(speed_passive.get("stacks", 0)),
+				move_after.x - move_before.x,
+				move_after.z - move_before.z,
+				Vector2(move_after.x - move_before.x, move_after.z - move_before.z).length() / 0.25,
+				cooldown_before - cooldown_after
+			])
+			await get_tree().create_timer(0.20).timeout
 		_:
 			_blade_log("TEST_BLUE unknown scenario=%s" % scenario)
 	await get_tree().create_timer(0.05).timeout
 	_print_blue_test_summary(scenario)
 
 
+func _host_has_incoming_orb(target_id: int, max_distance: float) -> bool:
+	if not players.has(target_id):
+		return false
+	var target: Node3D = players[target_id]
+	for projectile_id in host_projectiles:
+		var projectile: Dictionary = host_projectiles[projectile_id]
+		if str(projectile.get("kind", "")) != "orb":
+			continue
+		if int(projectile.get("owner", 0)) == target_id:
+			continue
+		var projectile_position: Vector3 = projectile.get("position", Vector3.ZERO)
+		var horizontal := Vector2(
+			projectile_position.x - target.position.x,
+			projectile_position.z - target.position.z
+		)
+		if horizontal.length() > max_distance:
+			continue
+		var to_target := Vector3(
+			target.position.x - projectile_position.x,
+			0.0,
+			target.position.z - projectile_position.z
+		)
+		var velocity: Vector3 = projectile.get("velocity", Vector3.ZERO)
+		if velocity.dot(to_target) > 0.0:
+			return true
+	return false
+
+
+## Test-only helper: spawn an orb owned by owner_id that approaches target_id
+## from the target's front. Used by the reflect-guard scenario to exercise the
+## red moon-mirror guard's projectile reflection without a second caster.
+func _host_spawn_test_orb_toward(target_id: int, owner_id: int, distance: float) -> void:
+	if (
+		not players.has(target_id)
+		or not player_states.has(target_id)
+		or not players.has(owner_id)
+		or not player_states.has(owner_id)
+	):
+		return
+	var target_state: Dictionary = player_states[target_id]
+	var target_player: Node3D = players[target_id]
+	var target_attack: Dictionary = target_state.get("attack", {})
+	var projectile_config := _staff_projectile_config(target_attack)
+	if projectile_config.is_empty():
+		return
+	var facing := Vector3(-sin(target_player.rotation.y), 0.0, -cos(target_player.rotation.y))
+	var speed := maxf(float(projectile_config.get("speed", 14.0)), 0.01)
+	var radius := maxf(float(projectile_config.get("radius", 0.12)), 0.01)
+	var lifetime := maxf(float(projectile_config.get("lifetime", 2.0)), 0.05)
+	var on_hit: Dictionary = {}
+	var on_hit_value: Variant = projectile_config.get("on_hit", {})
+	if on_hit_value is Dictionary:
+		on_hit = (on_hit_value as Dictionary).duplicate(true)
+	var projectile_id := next_projectile_id
+	next_projectile_id += 1
+	var origin := target_player.position + facing * distance + Vector3(0.0, 1.2, 0.0)
+	host_projectiles[projectile_id] = {
+		"id": projectile_id,
+		"kind": "orb",
+		"owner": owner_id,
+		"position": origin,
+		"velocity": -facing * speed,
+		"radius": radius,
+		"age": 0.0,
+		"lifetime": lifetime,
+		"damage": float(projectile_config.get("damage", 12.0)),
+		"on_hit": on_hit,
+		"empowered": false,
+		"caster_stance": "standing",
+		"color": _projectile_color(
+			projectile_config.get("color", null), Color(1.0, 0.35, 0.12)
+		),
+		"emission_energy": maxf(float(projectile_config.get("emission_energy", 0.0)), 0.0)
+	}
+	_projectile_log("test_spawn id=%d owner=%d target=%d distance=%.2f speed=%.1f" % [
+		projectile_id, owner_id, target_id, distance, speed
+	])
+
+
 func _print_blue_test_summary(scenario: String) -> void:
 	var state: Dictionary = player_states.get(local_id, {})
 	var attack: Dictionary = state.get("attack", {})
+	var slot2: Dictionary = state.get("slot2", {})
+	var guard := _guard_state(state)
+	var passive := _passive_state(state)
 	var player_value: Variant = players.get(local_id)
 	var pos := Vector3.ZERO
 	if player_value is Node3D:
@@ -3762,7 +5761,7 @@ func _print_blue_test_summary(scenario: String) -> void:
 	if not target_state.is_empty():
 		target_health = float(target_state.get("health", -1.0))
 		target_crouching = bool(target_state.get("crouching", false))
-	print("TEST_BLUE scenario=%s action=%s stage=%d phase=%s elapsed=%.3f duration=%.3f cooldown=%.2f buffered=%s pos=(%.2f,%.2f,%.2f) crouch=%s tuck=%s ground=%s stamina=%.2f dodge=%.2f target_hp=%.0f target_crouch=%s" % [
+	print("TEST_BLUE scenario=%s action=%s stage=%d phase=%s elapsed=%.3f duration=%.3f cooldown=%.2f buffered=%s pos=(%.2f,%.2f,%.2f) crouch=%s tuck=%s ground=%s stamina=%.2f dodge=%.2f target_hp=%.0f target_crouch=%s hp=%.1f stun=%.2f knockup=%.2f slot2=%s/%s cd2=%.2f away=%s guard=%s passive=%d/%.2f" % [
 		scenario,
 		str(attack.get("action", "?")),
 		int(attack.get("stage", 0)) + 1,
@@ -3778,7 +5777,17 @@ func _print_blue_test_summary(scenario: String) -> void:
 		float(state.get("stamina", 0.0)),
 		float(state.get("dodge_timer", 0.0)),
 		target_health,
-		str(target_crouching)
+		str(target_crouching),
+		float(state.get("health", 0.0)),
+		float(state.get("stun_timer", 0.0)),
+		float(state.get("knockup_timer", 0.0)),
+		str(slot2.get("action", "?")),
+		str(slot2.get("phase", "?")),
+		float(slot2.get("cooldown", 0.0)),
+		str(state.get("weapon_away", false)),
+		str(bool(guard.get("active", false))),
+		int(passive.get("stacks", 0)),
+		float(passive.get("timer", 0.0))
 	])
 
 
@@ -3870,6 +5879,69 @@ func _run_red_test(scenario: String) -> void:
 			await get_tree().create_timer(0.40).timeout
 			network.submit_attack()
 			await get_tree().create_timer(1.30).timeout
+		"guard":
+			camera_yaw = PI / 2.0
+			test_guard_override = true
+			test_guard_held = true
+			await get_tree().create_timer(1.25).timeout
+			var held_state: Dictionary = player_states.get(local_id, {})
+			var held_guard := _guard_state(held_state)
+			print("TEST_RED guard active=%s elapsed=%.2f hit=%.2f parry=%.2f stamina=%.2f hp=%.1f" % [
+				str(bool(held_guard.get("active", false))),
+				float(held_guard.get("elapsed", 0.0)),
+				float(held_guard.get("hit_timer", 0.0)),
+				float(held_guard.get("parry_timer", 0.0)),
+				float(held_state.get("stamina", 0.0)),
+				float(held_state.get("health", 0.0))
+			])
+			test_guard_held = false
+			test_guard_override = false
+			await get_tree().create_timer(0.25).timeout
+		"guard-late":
+			camera_yaw = PI / 2.0
+			await get_tree().create_timer(0.50).timeout
+			test_guard_override = true
+			test_guard_held = true
+			await get_tree().create_timer(1.50).timeout
+			var late_state: Dictionary = player_states.get(local_id, {})
+			var late_guard := _guard_state(late_state)
+			print("TEST_RED guard-late active=%s elapsed=%.2f stamina=%.2f hp=%.1f" % [
+				str(bool(late_guard.get("active", false))),
+				float(late_guard.get("elapsed", 0.0)),
+				float(late_state.get("stamina", 0.0)),
+				float(late_state.get("health", 0.0))
+			])
+			test_guard_held = false
+			test_guard_override = false
+			await get_tree().create_timer(0.25).timeout
+		"sweep":
+			camera_yaw = PI / 2.0
+			await get_tree().create_timer(0.95).timeout
+			network.submit_skill2()
+			await get_tree().create_timer(0.80).timeout
+		"empowered":
+			camera_yaw = PI / 2.0
+			await get_tree().create_timer(0.35).timeout
+			network.submit_attack()
+			await get_tree().create_timer(0.45).timeout
+			network.submit_jump()
+			var charge_wait := 0.0
+			while charge_wait < 1.0:
+				await get_tree().create_timer(0.02).timeout
+				charge_wait += 0.02
+				var charge_state: Dictionary = player_states.get(local_id, {})
+				var charge_passive := _passive_state(charge_state)
+				if float(charge_passive.get("timer", 0.0)) > 0.0:
+					var charge_attack: Dictionary = charge_state.get("attack", {})
+					print("TEST_RED empowered charge timer=%.2f attack=%s/%s cooldown=%.2f" % [
+						float(charge_passive.get("timer", 0.0)),
+						str(charge_attack.get("action", "?")),
+						str(charge_attack.get("phase", "?")),
+						float(charge_attack.get("cooldown", 0.0))
+					])
+					break
+			network.submit_attack()
+			await get_tree().create_timer(0.85).timeout
 		_:
 			print("TEST_RED unknown scenario=%s" % scenario)
 	await get_tree().create_timer(0.05).timeout
@@ -3879,11 +5951,14 @@ func _run_red_test(scenario: String) -> void:
 func _print_red_test_summary(scenario: String) -> void:
 	var state: Dictionary = player_states.get(local_id, {})
 	var attack: Dictionary = state.get("attack", {})
+	var slot2: Dictionary = state.get("slot2", {})
+	var guard := _guard_state(state)
+	var passive := _passive_state(state)
 	var player_value: Variant = players.get(local_id)
 	var pos := Vector3.ZERO
 	if player_value is Node3D:
 		pos = (player_value as Node3D).position
-	print("TEST_RED scenario=%s attack=%s/%s pos=(%.2f,%.2f,%.2f) stun=%.2f knockup=%.2f projectiles=%d stamina=%.2f crouch=%s tuck=%s ground=%s" % [
+	print("TEST_RED scenario=%s attack=%s/%s pos=(%.2f,%.2f,%.2f) stun=%.2f knockup=%.2f projectiles=%d stamina=%.2f crouch=%s tuck=%s ground=%s hp=%.1f slot2=%s/%s cd2=%.2f guard=%s passive=%d/%.2f" % [
 		scenario,
 		str(attack.get("action", "?")),
 		str(attack.get("phase", "?")),
@@ -3894,5 +5969,12 @@ func _print_red_test_summary(scenario: String) -> void:
 		float(state.get("stamina", 0.0)),
 		str(state.get("crouching", false)),
 		str(state.get("tucking", false)),
-		str(state.get("on_ground", false))
+		str(state.get("on_ground", false)),
+		float(state.get("health", 0.0)),
+		str(slot2.get("action", "?")),
+		str(slot2.get("phase", "?")),
+		float(slot2.get("cooldown", 0.0)),
+		str(bool(guard.get("active", false))),
+		int(passive.get("stacks", 0)),
+		float(passive.get("timer", 0.0))
 	])
