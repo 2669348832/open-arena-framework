@@ -2,7 +2,7 @@
 
 An open-source, data-driven 3D arena framework built with Godot 4. The long-term goal is a community-driven platform where characters, maps, and leagues live in the community, while official infrastructure stays small and transparent.
 
-> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, a procedural sword for the blue host and a staff/orb kit for the red mage, third-person mouse camera, basic attacks, status effects, jump, toggle leg-tuck/crouch, health, rounds, and rematch. There is no final art or character editor yet.
+> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, a procedural sword for the blue host and a staff/orb kit for the red mage, third-person mouse camera, basic attacks, status effects, hit feedback, jump, toggle leg-tuck/crouch, health, rounds, and rematch. There is no final art or character editor yet.
 >
 > Current controls, test commands, known limitations, and next steps are recorded in [PROJECT_STATE.md](PROJECT_STATE.md).
 
@@ -37,7 +37,7 @@ Validate them with:
 python tools/validate_characters.py
 ```
 
-Neither package has final model, animation, VFX, or SFX assets yet. Blue Warrior's sword swing and the mage's staff, orb, and dash are generated from primitive data. Moveset data is documented in [docs/blue-warrior.md](docs/blue-warrior.md) and [docs/red-mage.md](docs/red-mage.md).
+Neither package has final models or body animation yet. Blue Warrior's sword swing and the mage's staff, orb, and dash are generated from primitive data, and the hit effects plus the short impact sound are procedural. Moveset data is documented in [docs/blue-warrior.md](docs/blue-warrior.md) and [docs/red-mage.md](docs/red-mage.md).
 
 ## Combat and network spike
 
@@ -69,7 +69,7 @@ game/       Godot project: grey-box combat spike (in progress)
 docs/       architecture, roadmap, schema, decisions
 ```
 
-The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 grey-box combat spike. Both official prototypes are now playable. Hit feedback and the remaining skills are next.
+The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 grey-box combat spike. Both official prototypes are playable, and the current build includes basic hit feedback. The remaining skill slots are next.
 
 ## Contributing
 

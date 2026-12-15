@@ -1,6 +1,6 @@
 # Grey-box combat spike
 
-Status: implemented with third-person camera, jump, toggle tuck/crouch, Blue Warrior's sword combo/air spin, and Red Mage's staff cast/orb/backstep. Attack rooting, status effects (stun, knock-up), the blue 1 m first-stage lunge, the 3 m mage backstep, and projectile reflection are in. Loopback tests pass for the current build. A two-machine LAN combat test with protocol `8` is still needed.
+Status: implemented with third-person camera, jump, toggle tuck/crouch, Blue Warrior's sword combo/air spin, and Red Mage's staff cast/orb/backstep. Attack rooting, status effects (stun, knock-up), the blue 1 m first-stage lunge, the 3 m mage backstep, projectile reflection, and combat feedback (hit flash, hit-stop, camera shake, hit VFX/SFX, and status prompts) are in. Loopback tests pass for the current build. A two-machine LAN combat test with protocol `9` is still needed.
 
 ## What works
 
@@ -17,6 +17,7 @@ Status: implemented with third-person camera, jump, toggle tuck/crouch, Blue War
 - First to two rounds wins. Health and positions reset between rounds.
 - `R` requests a rematch after match end; the host performs the reset.
 - Client movement and facing are interpolated from host snapshots. Attack phase state, status timers, and projectiles also ride in snapshots; clients animate weapons locally and extrapolate projectile visuals between 20 Hz updates.
+- Combat feedback: landed hits trigger a victim flash/recoil, impact VFX and a procedural SFX, a short hit-stop, and camera shake. Stun and knock-up targets show a colored countdown label above the head. Details are below.
 - Third-person camera follows the controlled character. Mouse movement rotates yaw/pitch; character facing and attack direction follow camera yaw.
 - `WASD` is camera-relative.
 - `LMB` attacks. `SPACE` normally jumps (half standing height, 0.90 for a 1.8 m character). For the mage, `SPACE` during the post-cast window triggers the backstep instead.
@@ -55,13 +56,21 @@ Status: implemented with third-person camera, jump, toggle tuck/crouch, Blue War
 - Stun and knock-up timers can coexist; a target stays locked until both end.
 - Details and data are in [red-mage.md](red-mage.md).
 
+### Combat feedback
+
+- Every landed hit is presented independently on both machines. The host triggers feedback directly from its melee and projectile hit paths; the client infers hits from health decreases in consecutive snapshots. No extra snapshot field or RPC is used, so the snapshot layout is unchanged.
+- Victim feedback: the capsule flashes white for 0.14 s and recoils 0.16 m / tilts 6° away from the impact over 0.2 s. An additive expanding flash, emissive particle sparks, and a brief point light appear at body height. A short impact sound plays from a three-voice pool; the audio is synthesized at runtime and no audio file is shipped.
+- Camera feedback: the local player's camera receives a light 0.20 s shake when that player lands a hit and a stronger shake when that player takes one.
+- Hit-stop: the host freezes authoritative simulation for 0.06 s after a hit while continuing to broadcast snapshots. A client freezes position interpolation, attack animation, and projectile extrapolation for 0.06 s when its damage detection triggers. Both sides use a local timer, so start times can differ by snapshot latency.
+- Status prompts: stun and knock-up display a colored billboard label above the target with the remaining time; both active statuses use separate lines. The label hides when the timers end.
+- Round changes, rematch, leave, and round resets clear transient hit effects, feedback timers, and status labels.
+
 ## Not in this spike
 
-- Dedicated HUD labels or VFX for stun/knock-up (the visible effect is the target's posture, airborne arc, and inaction).
 - Guard / defense modules.
 - Skill slots 2 and 3 and passive effects.
-- Hitstop, camera shake, hit VFX/SFX, or general hit reactions.
-- Weapon trails, weapon VFX, SFX, or body/arm animation.
+- A full HUD panel for status effects; only the in-world countdown label and control lock exist.
+- Weapon trails, attack-specific VFX/SFX beyond the generic hit feedback, or body/arm animation.
 - Client prediction or rollback.
 - Camera collision/occlusion or wall clipping prevention.
 - Projectile-vs-projectile collision, terrain/wall collision, or projectile gravity.
@@ -101,13 +110,13 @@ Both processes run toward each other and attack automatically:
 
 ```text
 # Host
-godot --headless --path . -- --host --port=7780 --auto-duel --auto-quit=40 --net-log
+godot --headless --path . -- --host --port=7780 --auto-duel --auto-quit=45 --net-log
 
 # Client
-godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-duel --auto-rematch --auto-quit=39 --net-log
+godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-duel --auto-rematch --auto-quit=44 --net-log
 ```
 
-`--auto-rematch` makes the client request a rematch after the match ends. The host should reset round 1 and score 0-0. A full two-round match with the current mage takes roughly 20+ seconds; use enough timeout for both rounds.
+`--auto-rematch` makes the client request a rematch after the match ends. The host should reset round 1 and score 0-0. With the current mage and hit-stop, allow around 45 seconds; this run completed the match, the rematch reset, and a second full match. The winning side can vary.
 
 ## Blue sword scenarios
 
@@ -157,7 +166,7 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --test-red=orb --net-l
 
 Existing stance flags remain available: `--test-crouch`, `--test-jump`, `--test-tuck`, `--test-tuck-cancel`, plus `--test-input=<x>,<z>`, `--test-protocol=<n>`, and `--test-version=<s>`. `--net-log` prints network, hit, stance, status, projectile, and weapon logs.
 
-## Smoke-test evidence (2026-12-15, protocol 8 / game 0.8.0)
+## Smoke-test evidence (2026-12-15, protocol 9 / game 0.9.0)
 
 Two headless processes over loopback unless noted:
 
@@ -173,11 +182,13 @@ Two headless processes over loopback unless noted:
 - `--test-red=dash` and `--test-red=dash-buffer`: the mage ends 3.00 m behind its starting point; client summary shows `pos=(2.00, 0.00, 3.00)` for the initial-facing test. The staff cast phases and dash replicate to the client.
 - `--test-red=late-jump`: after the full sequence returns to idle, Space produces a normal jump rather than a dash.
 - `--test-red=air-cast`: the airborne cast request is rejected.
-- `--auto-duel` with a client: a complete match ends 2-0 for the host, the client auto-rematch resets round 1/score 0-0, and a second match completes. stderr was empty (no ENet MTU warning). This is not a final balance claim.
+- Combat feedback: `--test-blue=knockup` produced three host `MATCH feedback` / `MATCH hitstop_end` pairs and three client pairs. `--test-red=orb` and the paired reflect test each produced hit feedback and hit-stop on both machines. The client logged `MATCH status_prompt ... visible=true text=STUNNED 0.5s` followed by the hide transition. stderr was empty.
+- `--auto-duel` with a client: a complete match ended Host 2-0, the client auto-rematch reset round 1/score 0-0, and a second full match completed (Host 2-0). stderr was empty on both processes (no ENet MTU warning, no exit leak warning, no script errors). The winning side can vary; this is not a balance claim.
 - Stance regression: jump height 0.90, air tuck bounds `0.60..1.80`, landing bounds `0.00..0.90` with crouch true.
+- Version checks: a client advertising protocol `8` was rejected as `host has protocol 9 / game 0.9.0`; a client advertising game `0.8.0` was rejected similarly.
 
-Earlier tests of crouch bounds/speed, protocol rejection, and plain stance toggles remain in the project history. No two-machine LAN combat test has been recorded yet for protocols 5, 6, 7, or 8.
+Earlier tests of crouch bounds/speed, protocol rejection, and plain stance toggles remain in the project history. No two-machine LAN combat test has been recorded yet for protocols 5 through 9. The new hit feedback has not been visually or aurally checked on a rendered window yet.
 
 ## Next step
 
-Run the two-machine LAN test with protocol `8`, then add hit feedback, status presentation (HUD/VFX), and the remaining skill slots.
+Run the two-machine LAN test with protocol `9`, visually check the new feedback, then add the remaining skill slots.

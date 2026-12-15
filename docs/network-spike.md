@@ -1,6 +1,6 @@
 # Network spike: LAN 1v1
 
-Status: accepted. User verified the LAN connection step on 2026-12-15. The network layer carries camera yaw, crouch state, jump requests, attack requests, attack phase state, projectiles, status timers, and rematch requests. See [combat-spike.md](combat-spike.md).
+Status: accepted. User verified the LAN connection step on 2026-12-15. The network layer carries camera yaw, crouch state, jump requests, attack requests, attack phase state, projectiles, status timers, and rematch requests. Current build: protocol `9` / game `0.9.0`. See [combat-spike.md](combat-spike.md).
 
 ## What works
 
@@ -13,6 +13,7 @@ Status: accepted. User verified the LAN connection step on 2026-12-15. The netwo
 - Snapshots include per-player attack animation state (`attack_anim`: action, stage, phase, elapsed, duration), stun/knock-up timers, health, score, and stance. The active projectile list (id, owner, position, velocity, radius) is also in the snapshot; clients extrapolate visuals between 20 Hz updates.
 - Clear rejection on version mismatch.
 - Leave / disconnect cleanup.
+- Hit feedback is presented on each machine without a new snapshot field or RPC: the host triggers it at the damage site, and the client derives hits from health decreases between snapshots. The host briefly freezes authoritative simulation on a hit while still broadcasting snapshots.
 
 ## Not in this spike
 
@@ -49,13 +50,13 @@ Move with `WASD` in each window. The host owns movement; the client's character 
 
 ## Version check
 
-- Protocol version: `8`
-- Game version: read from `application/config/version` in `project.godot` (`0.8.0` for the attack-root, lunge, and 3 m backstep revision)
+- Protocol version: `9`
+- Game version: read from `application/config/version` in `project.godot` (`0.9.0` for the combat-feedback and hit-stop revision)
 
 On mismatch, the host sends a rejection reason and does not spawn the client. A mismatch can be tested with:
 
 ```text
-godot --path . -- --join=127.0.0.1 --port=7777 --test-protocol=2 --net-log
+godot --path . -- --join=127.0.0.1 --port=7777 --test-protocol=8 --net-log
 ```
 
 ## Test-only command-line flags
@@ -73,7 +74,7 @@ godot --path . -- --join=127.0.0.1 --port=7777 --test-protocol=2 --net-log
 
 Combat test flags (`--auto-duel`, `--auto-rematch`, `--test-blue=<scenario>`, `--test-red=<scenario>`, stance tests) are listed in [combat-spike.md](combat-spike.md).
 
-## Initial connection smoke-test evidence (earlier build; current protocol is `7`)
+## Initial connection smoke-test evidence (earlier build; current protocol is `9`)
 
 Two headless processes, host on port 7777, client joining over loopback:
 
@@ -91,4 +92,4 @@ Client: STATE role=client local=<id> players=1(9.00,0.00), <id>(2.00,9.00)
 
 ## Next step
 
-The Week 2 combat loop is implemented in [combat-spike.md](combat-spike.md), and both characters' attack state, projectiles, and status effects replicate. The remaining acceptance step is a two-machine LAN combat test with protocol `8`.
+The Week 2 combat loop is implemented in [combat-spike.md](combat-spike.md), and both characters' attack state, projectiles, status effects, and combat feedback replicate or derive correctly in loopback tests. The remaining acceptance step is a two-machine LAN combat test with protocol `9`.

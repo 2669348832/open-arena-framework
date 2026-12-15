@@ -1,6 +1,6 @@
 # Blue Warrior sword prototype
 
-Status: implemented on 2026-12-15 in game version `0.8.0` (protocol `8`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package.
+Status: implemented on 2026-12-15 in game version `0.9.0` (protocol `9`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package.
 
 ## Moveset
 
@@ -70,7 +70,7 @@ The validator checks the package envelope, not the free-form blade parameters.
 
 ## Network behavior
 
-Snapshots include an `attack_anim` object for each player: `action`, `stage`, `phase`, `elapsed`, and `duration`. The client knows the module kind from its local character data and plays the blade animation locally from that state, so phase changes are not tied to the 20 Hz packet rate for smoothness. Snapshots also carry per-player `stun_timer` / `knockup_timer` values and the active projectile list. The current handshake protocol is `8`; the snapshot layout was introduced in protocol `7`.
+Snapshots include an `attack_anim` object for each player: `action`, `stage`, `phase`, `elapsed`, and `duration`. The client knows the module kind from its local character data and plays the blade animation locally from that state, so phase changes are not tied to the 20 Hz packet rate for smoothness. Snapshots also carry per-player `stun_timer` / `knockup_timer` values and the active projectile list. The current handshake protocol is `9` (game `0.9.0`); hit feedback adds no snapshot fields, and clients infer damage from health decreases in consecutive snapshots. The current snapshot layout dates from protocol `7`.
 
 ## Test scenarios
 
@@ -100,9 +100,9 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=3.5
 
 ## Current limits
 
-- Capsule body, floating box sword, no arm/hand/body animation, no sword trail or VFX, no SFX.
+- Capsule body, floating box sword, no arm/hand/body animation, no sword trail or weapon-specific VFX/SFX (generic hit VFX and a procedural hit sound exist).
 - Only slot 1 is wired. The guard module in the package is data only.
-- No vertical sword-trace hit detection. Statuses have no dedicated HUD label or VFX yet; the visible effect is the target's motion/inaction.
+- No vertical sword-trace hit detection. Statuses show a countdown label above the target and the control lock; there is no further status HUD or unique status VFX yet.
 - Knock-up and stun are full control locks (including movement and facing), matching "stop the current action and disable all modules".
 - There is no player-vs-player collision; the 1 m first-stage lunge can overlap or pass through the opponent.
-- Two-machine LAN testing with protocol `8` is still pending.
+- Two-machine LAN testing with protocol `9` is still pending.

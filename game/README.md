@@ -3,10 +3,10 @@
 The Godot project shell and grey-box 1v1 combat spike.
 
 - [main.tscn](main.tscn) is the boot scene.
-- [main.gd](main.gd) builds the arena, host/join UI, HUD, and two capsule players.
-- [character_data.gd](character_data.gd) loads CharacterData v0.1 packages for the host (Striker) and client (Warden).
+- [main.gd](main.gd) builds the arena, host/join UI, HUD, combat feedback, and two capsule players.
+- [character_data.gd](character_data.gd) loads CharacterData v0.1 packages for the host (`blue_warrior`) and client (`red_mage`).
 - The `Network` child uses [network_session.gd](../net/network_session.gd).
-- Still missing: final character models, animations, VFX, SFX, guard, and slots 2-3 skills.
+- Still missing: final character models, body animations, weapon trails, guard, and slots 2-3 skills. Hit VFX and the hit sound are procedural.
 
 Run from this directory:
 

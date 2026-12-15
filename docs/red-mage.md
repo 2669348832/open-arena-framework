@@ -1,6 +1,6 @@
 # Red Mage staff prototype
 
-Status: implemented on 2026-12-15 in game version `0.8.0` (protocol `8`). The client plays the red `red_mage` package. The host is [Blue Warrior](blue-warrior.md).
+Status: implemented on 2026-12-15 in game version `0.9.0` (protocol `9`). The client plays the red `red_mage` package. The host is [Blue Warrior](blue-warrior.md).
 
 ## Weapon and cast
 
@@ -86,9 +86,9 @@ Blue-side tests are listed in [blue-warrior.md](blue-warrior.md). Existing stanc
 
 ## Current limits
 
-- Capsule body with a box staff; no arm/hand animation, no cast pose for the body, no orb trail, no SFX.
-- No dedicated HUD label or VFX for stun/knock-up; the visible effect is the target's forced posture, airborne arc, and inaction.
+- Capsule body with a box staff; no arm/hand animation, cast pose for the body, orb trail, or cast-specific SFX (generic hit VFX and a procedural hit sound exist).
+- Stun/knock-up show an overhead countdown label, forced posture, and inaction; there is no further status HUD or unique status VFX yet.
 - No local prediction for the client's own cast; animation comes from host snapshots.
 - Orbs do not collide with other projectiles, walls, or terrain. They only respect arena bounds, lifetime, and opponent capsules.
 - Only one attack skill is wired; the guard module in the package is data only.
-- Two-machine LAN testing with protocol `8` is still pending.
+- Two-machine LAN testing with protocol `9` is still pending.

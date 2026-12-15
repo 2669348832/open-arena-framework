@@ -14,6 +14,7 @@ Assumption: Week 1 network spike is accepted. Details of the implementation are 
 - [x] First-to-two round loop with reset
 - [x] Match-over state and R-to-rematch request
 - [x] Automated auto-duel smoke test on loopback, including a remote rematch reset
+- [x] Grey-box hit feedback: hit flash, hit-stop, camera shake, procedural hit VFX/SFX, and overhead status labels
 - [ ] Two-machine LAN combat test
 - [ ] Human playtest: is the basic loop readable and fair
 
@@ -21,7 +22,7 @@ Assumption: Week 1 network spike is accepted. Details of the implementation are 
 
 Two clients on separate machines complete a full first-to-two match.
 
-The automated loopback test already produced a complete match (`Host 0 - 2 Client`). The remaining gate item is the two-machine test.
+The automated loopback test already produced a complete match (2-0; the winning side can vary with tuning). The remaining gate item is the two-machine test.
 
 ## Do not cut
 
@@ -32,6 +33,6 @@ The automated loopback test already produced a complete match (`Host 0 - 2 Clien
 ## Deliberately deferred
 
 - Guard and remaining skills.
-- Hitstop, camera shake, VFX, SFX, and hit reactions.
+- Weapon trails and character-specific hit animations.
 - Client prediction and rollback.
 - Arena collision, final art, and music.
