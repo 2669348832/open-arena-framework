@@ -79,6 +79,8 @@ The v0.1 validator accepts free-form `params`; the Godot combat spike currently 
 
 The blade and staff modules also read an optional `on_hit: {"status": ..., "duration": ...}` object on a stage or projectile. Implemented status names are `stun` and `knockup`. The old global attack-root rule was removed in 0.10: normal movement and (for Blue) new jumps are allowed during attacks. The mage's Space input remains its cast-follow-up control. Dodge/stamina are generic engine mechanics; `stats.max_stamina`, `stats.stamina_regen`, and `stats.dodge_distance` feed them, while dodge duration 0.2 s, invulnerability for that duration, and stamina cost 3 are engine constants. The staff cast's orb hit rule is engine code tied to that attack kind rather than a per-character data parameter; other kinds can be stored and validated as data but are not executed yet. A new character using one of these implemented kinds can be added without game-code changes if its behavior fits the existing generic parameters and primitive box weapon.
 
+The two official packages also carry planned, not-yet-executed kinds for their draft slots 2-3 and passives: `boomerang_blade` and `combo_momentum` for Blue Warrior, and `staff_sweep` and `empowered_cast` for Red Mage. The validator accepts them as free-form data, but `game/main.gd` does not interpret them yet. Intended behavior and animation requirements are documented in [movesets.md](movesets.md).
+
 ## Skills
 
 Each skill is an active slot that references exactly one module:

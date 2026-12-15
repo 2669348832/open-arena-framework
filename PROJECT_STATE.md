@@ -1,14 +1,14 @@
 # Open Arena Framework — 项目状态与续接文档
 
-> 更新：2026-12-16 03:56（Asia/Shanghai）<br>
+> 更新：2026-12-16 04:22（Asia/Shanghai）<br>
 > 当前版本：`0.11.0`<br>
 > 网络协议：`10`<br>
 > 代码基线提交：`e2a60ec`<br>
-> 当前工作方向：红色法师与法杖的 H3.5 原始高模已生成，待外观确认；蓝色剑客正式包仍待验收/接入<br>
+> 当前工作方向：红色法师与法杖正式包已完成，待最终验收/授权；动作技能模组设计草案待实现；蓝色剑客正式包仍待验收<br>
 > 用途：上下文压缩或新会话时先读本文件，不要重读完整对话。
 
-> **交接重点（2026-12-16 03:56）**：红色法师与法杖的 Tripo H3.5 高模已生成，审阅包在仓库外 `tripo-work/red_mage_h35_review/`：角色 **955,100 tri**，法杖 **285,246 tri**，均带 3×2048 PBR 贴图；**尚未减面、绑定、入仓库或更新 `ASSETS_LICENSE.md`**。角色参考为用户提供的三视图（A-pose，深蓝金边外套 + 暗红马甲 + 白色头发/三角帽），法杖参考为正/侧视图；审阅包中角色 1.80m、法杖暂按 1.80m 展示，都不是最终游戏尺寸。第一次角色生成因背视图右靴带入了“即梦AI”水印星形而弃用；清理参考图后重新生成的角色为当前选用版（法杖用正+侧多视图生成）。红色法师这轮共消耗 165 积分（角色生成 2 次 + 法杖 1 次，各 55），余额 325→160。待用户确认：外观、法杖最终长度/握持点、A-pose 是否规范化到共享 T-pose 骨架、正式目标面数；确认前不要继续减面/绑定/入仓库/更新许可。蓝色剑客正式包仍在等待验收，之前关于 Godot 朝向、手指/武器挂点骨骼、剑鞘长度的决定仍未改变。<br>
-> **Blender 查看注意（2026-12-16 03:35）**：最终 `.blend` 保存时视口是 Material Preview，本机 EEVEE 编译很慢；打开后若只看到骨架、左上角显示“正在编译 EEVEE 引擎着色器”，按 `Z` 切“实体/Solid”即可，模型文件正常。当前打开的 Blender 窗口疑似有未保存改动（`ShortSword` 显示在 (2, 0, 1)，磁盘保存值为 (1.721, 0, 0.509)），未写回磁盘。
+> **交接重点（2026-12-16 04:22）**：红色法师与法杖正式包已完成，位置 `tripo-work/red_mage_formal/`：角色 **50,000 tri / 24,508 Blender 顶点 / 20 骨 / 4 影响 / 0 未加权 / T-pose**，法杖 **9,000 tri**（原点在握柄中心，距底端约 0.56 m，全长 1.8055 m）；独立 Godot 4.8 验证 **PASS**。**资产仍在仓库外，未并入游戏、未更新 `ASSETS_LICENSE.md`；没有新增 Tripo 消费，余额 160。** 待用户最终验收并确认：法杖长度（当前 1.8055 m，动作草案建议约 1.55–1.60 m）/握柄中心原点还是改中点、是否扩手指/武器挂点骨、授权条款。动作技能模组设计草案已落在 `docs/movesets.md` 和两个 `character.json`（1 号槽已实现，2/3 号槽、guard、被动仅数据，尚未在 `game/main.gd` 实现）；蓝色剑客正式包仍待验收。原始高模、第一次角色生成的背视图水印问题和修复记录在 `tripo-work/red_mage_h35_review/`。<br>
+> **Blender 查看注意（2026-12-16 04:22）**：蓝色剑客正式包 `blue_warrior_formal.blend` 保存时视口是 Material Preview，本机 EEVEE 编译很慢；打开后若只看到骨架、左上角显示“正在编译 EEVEE 引擎着色器”，按 `Z` 切“实体/Solid”即可，模型文件正常。红色法师审阅包和正式包的 `.blend` 已保存为 Solid + 纹理视口，没有这个等待问题。当前打开的 Blender 窗口疑似有未保存改动（`ShortSword` 显示在 (2, 0, 1)，磁盘保存值为 (1.721, 0, 0.509)），未写回磁盘。
 
 ## 1. 项目定位
 
@@ -150,6 +150,7 @@
   - 最终包 `tripo-work/blue_warrior_formal/blue_warrior_formal.blend` 保存时默认视口是 Material Preview。该机器上 EEVEE 着色器编译很慢（无头 EEVEE 连简单球体也会卡住），视口可能只先显示骨架/轮廓；按 `Z` 选“实体/Solid”可立刻看到网格，或在 Solid 着色弹窗把颜色设为纹理；渲染则直接按 `F12` 用 Cycles。磁盘文件核对过：BlueWarrior 可见、24,404 顶点/50,000 三角面，三个集合均存在；Outliner 里 BlueWarrior 是 HumanoidA 的子物体，展开即可看到。
   - 2026-12-16 03:35 打开该 `.blend` 的 Blender 窗口里出现了未保存改动：`ShortSword` 位置为 (2, 0, 1)（磁盘保存值 (1.721, 0, 0.509)），视口从保存时的相机视角变成了用户透视，Outliner 选中对象也不同。没有把该窗口的变化写回磁盘；如果这些不是有意修改，关闭时选择不保存后重开即可。是否把 `.blend` 默认视口改成 Solid + 纹理，仍等用户确认。
   - 红色法师审阅 `.blend`：`../tripo-work/red_mage_h35_review/red_mage_h35_review.blend`，已保存为 Solid + 纹理视口、Cycles 渲染引擎；没有自动打开新的 Blender 窗口。场景中角色按 1.80m、法杖暂按 1.80m 摆放，角色为 A-pose，法杖尚未设握持点。
+  - 红色法师正式包 `.blend`：`../tripo-work/red_mage_formal/red_mage_formal.blend`，同样保存为 Solid + 纹理视口、Cycles 引擎；含 T-pose 角色、HumanoidA 骨架、法杖和棚拍，角色与法杖文件均已打包。没有自动打开新的 Blender 窗口。
 - Tripo API：开发者 API 与 Tripo Studio 是独立计费；API key 必须是 `tsk_` 开头，`tcli_` 是 Client ID / CLI 凭据，调用 `/v3` 会返回 401。本机 key 在 `%USERPROFILE%\.dsh\secrets\tripo_api_key.txt`（仓库外，勿提交、勿贴聊天）。**不要加到 DSH 的“设置 → 模型”**；那里只配置 LLM 提供商，不能接 3D 生成 API。2026-12-16 蓝色生成后余额 325 积分；随后红色法师与法杖共生成 3 次（角色 2 次、法杖 1 次）后余额 160 积分。
 - 角色建模交接包（仓库外，相对 DSH 默认工作区）：`tripo-work/blue_warrior_h35_review/`。包含 `.blend`、`models/`（5 个 GLB）、`previews/`、`references/`、`metadata/`、`README.md`；Tripo 调用、裁图和 Blender 预览脚本在 `tripo-work/scripts/`。
 - 修改后建议跑：
@@ -235,8 +236,8 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 
 ## 5. 已知限制 / 还没做
 
-- 游戏内角色仍是胶囊体；蓝色多了程序生成的剑，红色多了程序生成的法杖和法球。游戏内仍没有正式模型、手臂/身体动画、骨骼动画或音乐。外部已完成蓝色剑客第一版正式模型（50,000 tri、20 骨骼、四件 7k–9k tri 武器，见第 6 节），并在 Godot 4.8 验证 PASS；但仍在仓库外，待用户验收/授权，尚未接入游戏。命中特效是通用的程序化闪光/粒子/点光，命中音效是运行时合成的；没有角色专属受击动画或武器拖尾。
-- 红色法师与法杖的 Tripo H3.5 原始高模已生成（角色 955,100 tri、法杖 285,246 tri），在仓库外 `../tripo-work/red_mage_h35_review/`；尚未减面/绑定/接入游戏，详见第 6 节。
+- 游戏内角色仍是胶囊体；蓝色多了程序生成的剑，红色多了程序生成的法杖和法球。游戏内仍没有正式模型、手臂/身体动画、骨骼动画或音乐。外部已完成蓝色剑客正式模型（50,000 tri、20 骨、四件 7k–9k tri 武器）和红色法师/法杖正式包（角色 50,000 tri、20 骨；法杖 9,000 tri），两者均在 Godot 4.8 验证 PASS；但都仍在仓库外，待用户验收/授权，尚未接入游戏。命中特效是通用的程序化闪光/粒子/点光，命中音效是运行时合成的；没有角色专属受击动画或武器拖尾。
+- 红色法师正式包在仓库外 `../tripo-work/red_mage_formal/`：A-pose 参考已转成 T-pose，法杖原点在缠皮握柄中心（距底端 0.56m，全长 1.8055m）；未接入游戏，法杖握点/长度和手指/武器 socket 仍待用户确认，详见第 6 节。
 - 武器没有挥砍/举杖拖尾。命中反馈仍是首版（闪白、胶囊回缩/倾斜、程序化特效/音效、镜头震动、0.06 秒顿帧），时长、强度、音量都还是 `game/main.gd` 里的常量，未数据化。
 - 状态有头顶 `Label3D` 倒计时提示；没有完整的状态 HUD 面板、专属状态 VFX 或状态结束音效。
 - 顿帧策略：Host 命中后真实暂停权威模拟 0.06 秒（期间仍发快照）；Client 在检测到快照生命值下降后冻结本地插值/动画/弹道外推 0.06 秒。Client 的起始时刻受 20 Hz 快照延迟影响，两侧顿帧不是严格同一瞬间。
@@ -268,7 +269,7 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 - 0.10.0 规则修订（用户试玩 0.9.0 后提出）：删除攻击锁移动/新跳；蓝色跳跃 1.5 m；法球 1.2 m 高；近战增加竖直身体重叠；空中旋转斩结束站立；闪避 + 体力 HUD。用户本机试玩 0.9.0 后确认无明显问题。
 - 0.11.0 规则修订（用户明确指定姿态法球和闪避距离）：蓝色闪避 1.0 m、红色 2.0 m；红色可空中施法；法球命中改为按法师发射姿态和目标接触姿态的 16 组合表判定；新增空中施法/目标姿态测试参数。
 
-### 当前优先级（2026-12-16：红色法师与法杖高模已生成，待外观确认；蓝色剑客正式包仍待验收）
+### 当前优先级（2026-12-16：红色法师与法杖正式包完成，待最终验收；动作技能模组草案待实现；蓝色剑客正式包仍待验收）
 
 用户已确认 Tripo 生成方向（“可以了”）。不再给胶囊角色接格挡、2/3 号技能和被动；最终精致演示场景会用带骨骼的正式模型重写双方技能表现。0.11 灰盒版本保留作玩法原型，不删除，也不再继续扩展。
 
@@ -292,7 +293,7 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 - 待用户判定：① Godot 导入后模型朝 +Z，当前游戏 forward 为 -Z，接入前要转 180°（或重导出为 -Z）；② 是否扩展手指/武器挂点骨骼（会动共享 `humanoid_a`）；③ 剑鞘是否接受按刃长的 0.95/0.50 m，而不是接近参考图的等长外观；④ 是否再做更高阶重拓扑/P2（蓝色正式化时未消费；当前余额 160，需另行明确确认）。
 - 资产仍未过授权确认；`ASSETS_LICENSE.md` 未更新，模型/图片未进仓库。
 
-**本轮已完成（2026-12-16，红色法师与法杖 H3.5 原始高模）**
+**生成阶段记录（2026-12-16，红色法师与法杖 H3.5 原始高模）**
 
 - 用户提供“法师”三视图和“法杖”正面/侧面/细节图，并要求开始制作红色法师和法杖。参考图右下角带“即梦AI”水印。
 - 角色输入为正/左/背三视图；法杖输入为正/侧两视图。用 Tripo H3.5（`v3.5-20261108`，Preview）生成：`geometry_quality=detailed`、`texture_quality=standard`、PBR、`upscale=true`、`delight=true`、`export_uv=true`；角色 `face_limit=1,000,000`，法杖 `face_limit=300,000`。
@@ -301,18 +302,39 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 - 审阅包 `tripo-work/red_mage_h35_review/`：`.blend`（Solid+纹理视口、Cycles 引擎）、干净的 `models/red_mage_h35.glb` 与 `models/staff_h35.glb`、参考原图和修正后的背视图、正/侧/背与头部/靴子特写、法杖视图、参考-生成对照图、Cycles 预览、任务结果和网格统计；包内 `README.md` 记录了来源、积分和待确认项。
 - 审阅包中角色按 1.80m 展示，法杖暂按 1.80m 展示（游戏占位法杖仍是 1.0m；这不是最终尺寸）。角色为 A-pose，法杖尚未设握持点/武器 socket；尚未减面、绑定、Godot 验证、入仓库或更新 `ASSETS_LICENSE.md`。
 - 待用户确认：① 外观是否接受（当前按参考图保留深蓝金边外套 + 暗红马甲，不擅自改成全红）；② 法杖最终长度与握持点；③ A-pose 保留为该角色 rest pose，还是先规范化到共享 `humanoid_a` 的 T-pose；④ 正式目标面数（暂按角色 50,000 tri、法杖约 9,000 tri）；确认后再做减面、绑定和 Godot 验证。
+- 以上为生成阶段记录；正式化已完成：角色 50,000 tri、法杖 9,000 tri，A-pose 已转 T-pose，法杖原点取缠皮握柄中心。详见下方正式包小节。
+
+**已完成的红色法师与法杖正式资产（2026-12-16）**
+
+- 最终包在仓库外 `tripo-work/red_mage_formal/`：`models/red_mage.glb`、`models/staff.glb`、`red_mage_formal.blend`、`README.md`、`godot_verify/`、`reports/`、`previews/final/`（00 总览 + 01–14）、`previews/godot/`、`previews/iterations/`、`_work/`。原始高模和参考图仍在 `tripo-work/red_mage_h35_review/`。
+- 角色：955,100 tri → 焊接 UV 接缝（477,058 顶点）→ 两阶段 Collapse 减面（68k → 50k，保留头/帽、手和袖口、脚/靴）→ **50,000 tri / 24,508 Blender 顶点**；最终 0 边界边、0 非流形边、0 松散顶点；3 张 2048² PBR 贴图保留。头/帽子 13,155、手和袖口 1,452、脚 2,747、其余 32,646 tri。
+- A-pose → T-pose：在 A-pose 上用临时骨架（手臂链向下 35°）自动权重，清理衣袖落到外套的手臂权重（5,288 顶点，移除权重 515.231），抬臂烘焙为 T-pose，再用最终 T-pose 骨架重算权重。最终 rest pose 为 T-pose，骨位置与蓝色共用模板一致；20 骨、0 未加权、每顶点最多 4 影响、权重归一化。**没有手指/独立武器 socket/面部骨**，手保持张开。
+- 法杖：285,246 tri → **9,000 tri**；原点在缠皮握柄中心（距底端约 0.56 m），Godot 中法杖头沿 +Y，局部包围盒 Y=`-0.56271..+1.24279`，实测全长 1.8055 m。预览挂点为 `Hand.R`，T-pose 下本地旋转 `R_x(90°)`、位置 `(0, 0.06, 0)`；A-pose 预览额外把 `Hand.R` 绕局部 X 转 +35° 使法杖竖直。
+- Godot 4.8 验证 **PASS**：20 骨层级/锚点、角色 50k、法杖 9k、0 未加权、4 影响、权重归一化、材质 2048 贴图、角色 T-pose 宽/深和法杖底部/顶部位置检查。报告 `reports/godot_validation.json`；预览 `previews/final/`；正式化阶段没有新增 Tripo 消费，余额 160。
+- 待用户最终验收：法杖长度（当前 1.8055 m，动作草案建议约 1.55–1.60 m）与握柄中心原点/是否改中点、是否增加手指/武器 socket 骨、授权条款；接入前需把模型从 Godot +Z 朝前转为游戏使用的 -Z 朝前（180° Y 旋转）。资产尚未并入仓库、`ASSETS_LICENSE.md` 未更新。
+
+**本轮已完成（2026-12-16，动作技能模组设计草案）**
+
+用户要求结合两个角色的建模图制作动作技能模组。已查看蓝色剑客正式包预览与红色法师/法杖审阅预览，产出如下（仍为数据/设计，未在引擎实现）：
+
+- 新文档 `docs/movesets.md`：从建模读出的手位与武器特征、通用动作/状态片段清单与动画前置条件、两个角色各 3 个主动技能 + 1 个被动的动作时间轴/判定/状态/初稿数值/VFX/SFX、预算、实现清单和待确认项。
+- `content/characters/blue_warrior/character.json` 0.6.0：保留已实现的 1 号槽 `warrior_sword`；新增 2 号槽 `boomerang_blade`（左手短剑回旋投掷，草案 kind `boomerang_blade`，冷却 5 s）、3 号槽 `guard` 按 6 点体力尺度重定并加招架窗口、被动改为 `wind_momentum`（草案 kind `combo_momentum`）；新增 `boomerang_hit` hitbox；预算 60+20+15+5=100。
+- `content/characters/red_mage/character.json` 0.5.0：保留 1 号槽 `mage_staff`；新增 2 号槽 `staff_sweep`（法杖月环横扫，草案 kind `staff_sweep`，冷却 4 s）、3 号槽 `guard` 配置为可反射投射物的月镜护盾、被动改为 `moonlight_charge`（后撤完成强化下一发法球，草案 kind `empowered_cast`）；新增 `staff_sweep_arc` hitbox；预算 60+20+15+5=100。
+- `docs/character-schema.md` 与 `content/characters/README.md` 已标注新 kind 为未执行草案。
+- 尚未改 `game/main.gd`：`Q`/`E` 输入、`boomerang_blade`、`staff_sweep`、`guard`、被动钩子、击退/招架状态、投掷物回收、新动画与网络快照都待实现；未触碰仓库外模型资产、未更新 `ASSETS_LICENSE.md`、未消耗 Tripo 积分。
+- 备注：红色法师与法杖正式包现已完成（见上）；上述动作技能草案仍为数据/设计，尚未在引擎实现，不继续在胶囊版本上扩展。
 
 **下一步顺序**
 
 1. 用户验收第一版蓝色剑客，并确认上面四项；如要改（朝向、手指/挂点、鞘长）先按反馈修改；验收后再登记授权并接入游戏仓库/正式动画系统。
-2. 红色法师：等用户确认审阅包中的外观、法杖长度/握持点、A-pose 处理和正式目标面数后，按蓝色流程做清理、减面，复用 `humanoid_a` 骨架（若扩展手指则共用）和独立 Godot 验证；如果决定统一 T-pose，需要先处理 A-pose→T-pose。
-3. 技能模组：等正式骨架、权重、左右手/剑鞘挂点、动画方案确定后再开始；不继续扩展胶囊技能。
+2. 红色法师：正式包已完成；等待用户验收并确认法杖握持点/长度、是否增加手指/武器 socket 骨。确认后先处理 Godot +Z→-Z 的 180° 朝向，再接入正式模型/动画系统；共享 `humanoid_a` 若扩展会同时影响蓝方。
+3. 技能模组：设计草案与角色包数据已落在 `docs/movesets.md` 和两个 `character.json` 中（1 号槽已实现，2/3 号槽与被动仅数据）。下一步是在正式骨架/挂点/动画方案确定后，实现 `boomerang_blade`、`staff_sweep`、`guard`、被动钩子及新动画和网络同步；不继续扩展胶囊技能。
 4. 正式并入仓库前，在 `ASSETS_LICENSE.md` 登记 Tripo、模型版本、生成日期、套餐/条款、来源参考图和“即梦AI”水印；确认授权前不要提交模型/图片。
 
 ### 延后（回到玩法或美术管线时）
 
 1. 0.11 人工试玩、双机/局域网联机、数值调优、武器拖尾等反馈优化（保留，但当前不阻塞）。
-2. 格挡、2/3 号技能、被动：等骨骼模型和最终技能设计再重写。
+2. 格挡、2/3 号技能、被动：设计草案见 `docs/movesets.md`；等正式骨架/动画方案确定后按草案实现。
 3. 灰盒地图（Week 1 #3 的剩余部分）、角色资产管线其余部分、角色编辑器/投稿/校验。
 4. 官方社区门户/联赛入口；不要先做排位。
 
@@ -351,6 +373,7 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 - 网络验证说明：`docs/network-spike.md`
 - Week 1/2 清单：`docs/week-1.md`、`docs/week-2.md`
 - 蓝色剑客最终资产交接包（仓库外）：`../tripo-work/blue_warrior_formal/`（`models/`、`README.md`、`blue_warrior_formal.blend`、`reports/`、`previews/final/`、`godot_verify/`）
+- 红色法师与法杖正式包（仓库外）：`../tripo-work/red_mage_formal/`（`models/`、`README.md`、`red_mage_formal.blend`、`reports/`、`previews/final/`、`godot_verify/`、`_work/`）
 - Tripo 原始高模选型包（仓库外）：`../tripo-work/blue_warrior_h35_review/`（含 `.blend`、原始 GLB、参考图、README）
 - 红色法师与法杖高模审阅包（仓库外）：`../tripo-work/red_mage_h35_review/`（`models/`、`red_mage_h35_review.blend`、`previews/`、`references/`、`metadata/`、`README.md`）
 - 红色法师与法杖 Tripo 原始输出/结果（仓库外）：`../tripo-work/red_outputs/`、`../tripo-work/red_results/`
@@ -360,4 +383,4 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 
 读本文件 + `git log --oneline -5` + 当前文件状态即可续接，不需要重读完整对话。
 
-如果用户说“继续”或“下一步”，默认先检查当前工作区是否有未提交修改，再看第 6 节。**当前状态：蓝色剑客正式资产在仓库外且 Godot 4.8 验证 PASS，仍待验收；红色法师与法杖的 H3.5 原始高模已生成在仓库外 `tripo-work/red_mage_h35_review/`，也待外观确认（法杖长度/握持点、A-pose 与 T-pose 处理、目标面数）。未获确认前不要减面/绑定/并入仓库、不要更新 `ASSETS_LICENSE.md`、不要开始技能模组，也不要继续消费积分。** 当前游戏仍在使用胶囊和程序化武器，不要误以为模型已接入。Blender 5.3.1 已安装；Tripo key 只放在本机仓库外凭据文件中，不要加进 DSH 模型页，也不要写入仓库。Tripo 的 `tcli_` 是客户端 ID，不能当 API key 用，必须用 `tsk_`；Studio 和 API 独立计费；本轮已用 165 积分、余额 160，未经确认不要继续消费剩余积分。生成脚本、任务记录、网格统计在 `tripo-work/scripts/`、`tripo-work/blue_warrior_formal/`、`tripo-work/red_mage_h35_review/` 和各自原始包的 `metadata/`。蓝色角色配色、双持手位、剑鞘挂法和目标面数目前按默认方案完成；红色法师按参考图保留深蓝外套/暗红马甲、法杖暂按 1.80m 展示，这些也仍待用户确认。延后项：0.11 人工与双机测试、数值调优、格挡/2/3 技能/被动、灰盒地图和资产管线。不要自动开始排位/官网/账号系统。
+如果用户说“继续”或“下一步”，默认先检查当前工作区是否有未提交修改，再看第 6 节。**当前状态：蓝色剑客正式包在仓库外、Godot 4.8 验证 PASS，待验收；红色法师与法杖正式包也已完成在 `tripo-work/red_mage_formal/`（角色 50,000 tri / 20 骨 / T-pose；法杖 9,000 tri，原点在握柄中心，全长 1.8055m；Godot 4.8 验证 PASS），待最终验收/授权。两者均未接入游戏仓库、未更新 `ASSETS_LICENSE.md`。动作技能模组设计草案已落在 `docs/movesets.md` 和两个 `character.json`（1 号槽已实现，2/3 号槽、guard、被动仅数据，尚未在 `game/main.gd` 实现；正式动画未制作）。未获确认前不要继续消费积分。** 当前游戏仍在使用胶囊和程序化武器，不要误以为模型已接入。Blender 5.3.1 已安装；Tripo key 只放在本机仓库外凭据文件中，不要加进 DSH 模型页，也不要写入仓库。Tripo 的 `tcli_` 是客户端 ID，不能当 API key 用，必须用 `tsk_`；Studio 和 API 独立计费；本轮已用 165 积分、余额 160，未经确认不要继续消费积分。生成脚本、任务记录、网格统计在 `tripo-work/scripts/`、`tripo-work/blue_warrior_formal/`、`tripo-work/red_mage_formal/` 和各自原始包的 `metadata/`。蓝色角色配色、双持手位、剑鞘挂法和目标面数，以及红色法师的握柄中心原点/法杖长度、是否扩手指/武器 socket，都仍待用户最终确认。延后项：0.11 人工与双机测试、数值调优、格挡/2/3 技能/被动实现、灰盒地图和资产管线。不要自动开始排位/官网/账号系统。
