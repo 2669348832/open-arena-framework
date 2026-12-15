@@ -32,7 +32,7 @@ A character package is a directory named after its character `id`, containing `c
 | `tags` | array[string] | yes | Free-form tags for filtering/search. |
 | `rig` | string | yes | Must reference `content/rigs/<rig>.json`. |
 | `visuals` | object | yes | `model`, `materials`, `animation_set`; `null` allowed until assets exist. |
-| `stats` | object | yes | Flat numeric attributes such as `max_health`, `height`, and `move_speed`. The current spike reads `max_health`, `height`, and `move_speed`; jump and crouch heights are derived from `height`. |
+| `stats` | object | yes | Flat numeric attributes. The current spike reads `max_health`, `height`, `move_speed`, `jump_height`, `max_stamina`, and `stamina_regen`; crouch height is derived from `height`. |
 | `budget` | object | yes | `{ "total": <number> }`; see Budget below. |
 | `modules` | object | yes | `attack`, `defense`, and `passive` module arrays. |
 | `skills` | array | yes | Active skills; each references a module. |
@@ -77,7 +77,7 @@ The v0.1 validator accepts free-form `params`; the Godot combat spike currently 
 - `blade_combo`: a three-stage ground sword combo plus an optional airborne spin. A stage may also declare a `forward_lunge` distance (Blue's first stage uses `1.0`). The full parameter shape and current blue reference values are in [blue-warrior.md](blue-warrior.md).
 - `staff_cast`: a staff raise, a projectile launch, and an optional jump-key follow-up dash. The current Red Mage parameter shape is in [red-mage.md](red-mage.md).
 
-The blade and staff modules also read an optional `on_hit: {"status": ..., "duration": ...}` object on a stage or projectile. Implemented status names are `stun` and `knockup`. The engine applies the attack-root rule (normal movement and new jumps blocked while any attack phase is active) to all attack kinds; it is not a per-character data field. Other kinds can be stored and validated as data but are not executed yet. A new character using one of these implemented kinds can be added without game-code changes if its behavior fits the existing generic parameters and primitive box weapon.
+The blade and staff modules also read an optional `on_hit: {"status": ..., "duration": ...}` object on a stage or projectile. Implemented status names are `stun` and `knockup`. The old global attack-root rule was removed in 0.10: normal movement and (for Blue) new jumps are allowed during attacks. The mage's Space input remains its cast-follow-up control. Dodge/stamina are generic engine mechanics (stamina maximum and regeneration come from `stats`; dodge distance 0.5 m, duration 0.2 s, invulnerability for that duration, and cost 3 are engine constants); no attack-kind-specific code is needed. Other kinds can be stored and validated as data but are not executed yet. A new character using one of these implemented kinds can be added without game-code changes if its behavior fits the existing generic parameters and primitive box weapon.
 
 ## Skills
 

@@ -1,6 +1,6 @@
 # Network spike: LAN 1v1
 
-Status: accepted. User verified the LAN connection step on 2026-12-15. The network layer carries camera yaw, crouch state, jump requests, attack requests, attack phase state, projectiles, status timers, and rematch requests. Current build: protocol `9` / game `0.9.0`. See [combat-spike.md](combat-spike.md).
+Status: accepted. User verified the LAN connection step on 2026-12-15. The network layer carries camera yaw, crouch state, jump requests, attack requests, dodge requests, attack phase state, projectiles, stamina, status timers, and rematch requests. Current build: protocol `10` / game `0.10.0`. See [combat-spike.md](combat-spike.md).
 
 ## What works
 
@@ -10,10 +10,11 @@ Status: accepted. User verified the LAN connection step on 2026-12-15. The netwo
 - Host-authoritative movement: the host simulates both players; the client sends input.
 - 20 Hz snapshots from host to client, with client-side interpolation.
 - A blue host capsule with a procedural sword and a red mage capsule with a procedural staff and orb.
-- Snapshots include per-player attack animation state (`attack_anim`: action, stage, phase, elapsed, duration), stun/knock-up timers, health, score, and stance. The active projectile list (id, owner, position, velocity, radius) is also in the snapshot; clients extrapolate visuals between 20 Hz updates.
+- Snapshots include per-player attack animation state (`attack_anim`: action, stage, phase, elapsed, duration), stamina, stun/knock-up timers, health, score, and stance. The active projectile list (id, owner, position, velocity, radius) is also in the snapshot; clients extrapolate visuals between 20 Hz updates.
 - Clear rejection on version mismatch.
 - Leave / disconnect cleanup.
 - Hit feedback is presented on each machine without a new snapshot field or RPC: the host triggers it at the damage site, and the client derives hits from health decreases between snapshots. The host briefly freezes authoritative simulation on a hit while still broadcasting snapshots.
+- Dodge requests are reliable and carry the held direction. The host owns stamina cost, 0.5 m movement, invulnerability, and the 0.2 s dodge timer; clients receive positions and stamina in snapshots.
 
 ## Not in this spike
 
@@ -50,13 +51,13 @@ Move with `WASD` in each window. The host owns movement; the client's character 
 
 ## Version check
 
-- Protocol version: `9`
-- Game version: read from `application/config/version` in `project.godot` (`0.9.0` for the combat-feedback and hit-stop revision)
+- Protocol version: `10`
+- Game version: read from `application/config/version` in `project.godot` (`0.10.0` for the movement/dodge/stamina revision)
 
 On mismatch, the host sends a rejection reason and does not spawn the client. A mismatch can be tested with:
 
 ```text
-godot --path . -- --join=127.0.0.1 --port=7777 --test-protocol=8 --net-log
+godot --path . -- --join=127.0.0.1 --port=7777 --test-protocol=9 --net-log
 ```
 
 ## Test-only command-line flags
@@ -74,7 +75,7 @@ godot --path . -- --join=127.0.0.1 --port=7777 --test-protocol=8 --net-log
 
 Combat test flags (`--auto-duel`, `--auto-rematch`, `--test-blue=<scenario>`, `--test-red=<scenario>`, stance tests) are listed in [combat-spike.md](combat-spike.md).
 
-## Initial connection smoke-test evidence (earlier build; current protocol is `9`)
+## Initial connection smoke-test evidence (earlier build; current protocol is `10`)
 
 Two headless processes, host on port 7777, client joining over loopback:
 
@@ -92,4 +93,4 @@ Client: STATE role=client local=<id> players=1(9.00,0.00), <id>(2.00,9.00)
 
 ## Next step
 
-The Week 2 combat loop is implemented in [combat-spike.md](combat-spike.md), and both characters' attack state, projectiles, status effects, and combat feedback replicate or derive correctly in loopback tests. The remaining acceptance step is a two-machine LAN combat test with protocol `9`.
+The Week 2 combat loop is implemented in [combat-spike.md](combat-spike.md), and both characters' attack state, projectiles, stamina, status effects, and combat feedback replicate or derive correctly in loopback tests. The remaining acceptance step is a two-machine LAN combat test with protocol `10`.

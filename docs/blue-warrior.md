@@ -1,6 +1,6 @@
 # Blue Warrior sword prototype
 
-Status: implemented on 2026-12-15 in game version `0.9.0` (protocol `9`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package.
+Status: implemented on 2026-12-16 in game version `0.10.0` (protocol `10`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package. Package version: `0.4.0`.
 
 ## Moveset
 
@@ -29,13 +29,13 @@ Ground 3 applies a 0.5 s knock-up status on hit. The air spin reflects projectil
 - If there is no buffered input, Ground 1 and Ground 2 enter a `0.5` s hold at the end pose. LMB during the hold advances immediately. If the hold expires, the sword sheathes.
 - Ground 3 has no hold: it sheathes as soon as its active window ends.
 - LMB while airborne is rejected unless the character is tucked. With a tucked airborne character it starts the air spin instead.
-- Every attack phase roots normal movement and blocks new jumps. Facing and Shift stance input remain available, except during dash/status locks. Jump is ignored while a combo is in progress and works again once the attack sequence returns to idle; the ground combo can no longer be jump-cancelled.
+- For Blue, attacks no longer block normal movement or new jumps; the attack continues while moving or jumping. Blue can therefore jump during a ground combo. Facing and Shift stance input remain available, except during dash/status locks. The combo still cannot be jump-cancelled.
 - The first stage's `forward_lunge` value drives the lunge. Its direction is captured when active begins and the movement is clamped to arena bounds. It is forced movement during the attack, separate from normal movement input.
-- An in-progress jump is not interrupted: vertical jump physics continues for the airborne spin (horizontal movement input is still rooted during the spin). Crouched ground attacks are still allowed. The swing plane remains at the standing midpoint so the sword does not clip into the ground.
+- An in-progress jump is not interrupted: vertical jump physics continues for the airborne spin, and ordinary horizontal movement is now allowed during the spin. Crouched ground attacks are still allowed. The swing plane remains at the standing midpoint so the sword does not clip into the ground.
 - Practice swings work while hosting alone; a target is not required to start the animation.
-- The air spin continues to completion even if the character lands during it. Landing while still tucked still switches to crouch through the normal stance rule.
+- The air spin continues to completion even if the character lands during it. When its recovery completes, crouch and tuck are cleared, so Blue is standing after the spin. Tucking and landing without a spin still switches to crouch.
 
-Each stage/action can hit once per opponent. Hit detection is still the host-authoritative flat range + facing-arc check; it does not trace the sword mesh vertically. Hit arc, range, damage, and timings above are provisional balance values.
+Each stage/action can hit once per opponent. Hit detection is the host-authoritative range + facing-arc check plus a vertical overlap check between the two characters' current body bounds; it still does not trace the sword mesh. The vertical check lets a crouched target pass under the airborne spin. Hit arc, range, damage, and timings above are provisional balance values.
 
 ### Status and projectile reflection
 
@@ -47,6 +47,8 @@ Each stage/action can hit once per opponent. Hit detection is still the host-aut
 ## Data
 
 The package is [content/characters/blue_warrior/character.json](../content/characters/blue_warrior/character.json). Slot 1 points at module `warrior_sword` with `"kind": "blade_combo"`.
+
+Relevant `stats`: `max_health` 100, `height` 1.8, `move_speed` 5.5, `jump_height` 1.5, `max_stamina` 6, `stamina_regen` 1.0. Dodge distance, duration, and stamina cost are global mechanics, not per-character fields.
 
 The combat code reads these free-form `params` keys:
 
@@ -70,7 +72,7 @@ The validator checks the package envelope, not the free-form blade parameters.
 
 ## Network behavior
 
-Snapshots include an `attack_anim` object for each player: `action`, `stage`, `phase`, `elapsed`, and `duration`. The client knows the module kind from its local character data and plays the blade animation locally from that state, so phase changes are not tied to the 20 Hz packet rate for smoothness. Snapshots also carry per-player `stun_timer` / `knockup_timer` values and the active projectile list. The current handshake protocol is `9` (game `0.9.0`); hit feedback adds no snapshot fields, and clients infer damage from health decreases in consecutive snapshots. The current snapshot layout dates from protocol `7`.
+Snapshots include an `attack_anim` object for each player: `action`, `stage`, `phase`, `elapsed`, and `duration`. The client knows the module kind from its local character data and plays the blade animation locally from that state, so phase changes are not tied to the 20 Hz packet rate for smoothness. Snapshots also carry per-player `stamina`, `stun_timer` / `knockup_timer` values, and the active projectile list. Dodge requests travel over a reliable RPC with the held direction. The current handshake protocol is `10` (game `0.10.0`); hit feedback adds no fields of its own, and clients infer damage from health decreases in consecutive snapshots. The current snapshot layout dates from protocol `7`, with stamina added in protocol `10`.
 
 ## Test scenarios
 
@@ -78,10 +80,10 @@ These flags are for the host. A client must join before a `--test-blue` scenario
 
 ```text
 # Host
-godot --headless --path . -- --host --port=7780 --test-blue=combo --net-log --auto-quit=4
+godot --headless --path . -- --host --port=7780 --test-blue=combo --net-log --auto-quit=5
 
 # Client
-godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=3.5
+godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=4.5
 ```
 
 | Scenario | What it drives |
@@ -89,11 +91,15 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=3.5
 | `--test-blue=combo` | Three chained ground stages, then sheathe. |
 | `--test-blue=timeout` | One stage, a 0.5 s hold, then automatic sheathe. |
 | `--test-blue=air-block` | Jump and click without tucking; no attack may start. |
-| `--test-blue=air-spin` | Jump, tuck, click; one air spin. |
-| `--test-blue=jump-block` | Jump during a held ground combo; the jump is ignored and the combo continues. |
+| `--test-blue=air-spin` | Jump, tuck, click; one air spin. The final summary should show `crouch=false tuck=false ground=true`. |
+| `--test-blue=jump-attack` | Jump during a held ground combo; the jump starts and the attack continues. |
 | `--test-blue=lunge` | One first-stage attack; check the final position (1 m forward). |
-| `--test-blue=root` | During the hold, hold movement input and press jump; movement delta stays 0 and no jump starts. |
+| `--test-blue=move-attack` | Hold movement input during the hold; movement delta is non-zero while the attack continues. |
 | `--test-blue=knockup` | Blue moves into range, lands the three-hit combo on the mage, and injects remote attack/jump/stance inputs during the knock-up to show they are ignored. |
+| `--test-blue=spin-range` | Move into range, jump, tuck, and spin. A standing client takes 14; a client run with `--test-crouch` avoids the spin. |
+| `--test-blue=crouch-orb` | Crouch and wait; pair with client `--test-red=orb` to verify the 1.2 m orb passes over. |
+| `--test-blue=dodge` | Two host dodges plus a blocked third; logs movement, stamina, and regeneration. |
+| `--test-blue=dodge-orb` | Dodge through a client orb; pair with `--test-red=orb` and check health stays 100. |
 | `--test-blue=reflect` | Blue jumps, tucks, and spins while a paired client fires an orb. Run the client with `--test-red=reflect-shot`. |
 
 `--auto-duel` also drives the blue combo through actual hits, rounds, and rematch. The earlier stance tests (`--test-jump`, `--test-tuck`, `--test-tuck-cancel`, `--test-crouch`) remain valid.
@@ -101,8 +107,9 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=3.5
 ## Current limits
 
 - Capsule body, floating box sword, no arm/hand/body animation, no sword trail or weapon-specific VFX/SFX (generic hit VFX and a procedural hit sound exist).
-- Only slot 1 is wired. The guard module in the package is data only.
-- No vertical sword-trace hit detection. Statuses show a countdown label above the target and the control lock; there is no further status HUD or unique status VFX yet.
+- Only slot 1 is wired. The guard module in the package is data only; its `stamina_cost` still uses the old 100-point scale and must be retuned when guard is implemented.
+- No vertical sword-mesh trace; melee uses a flat sector plus vertical body-overlap. The air spin can therefore pass over a crouched target. Statuses show a countdown label above the target and the control lock; there is no further status HUD or unique status VFX yet.
 - Knock-up and stun are full control locks (including movement and facing), matching "stop the current action and disable all modules".
 - There is no player-vs-player collision; the 1 m first-stage lunge can overlap or pass through the opponent.
-- Two-machine LAN testing with protocol `9` is still pending.
+- Dodge/stamina are global mechanics; there is no dedicated dodge animation or invulnerability VFX yet. Stamina bars are in the HUD.
+- Two-machine LAN testing with protocol `10` is still pending.
