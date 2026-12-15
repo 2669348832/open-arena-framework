@@ -28,8 +28,8 @@ Characters are data packages, not character-specific code. Schema v0.1 is docume
 
 Two packages currently live under `content/characters/`, both using the shared humanoid rig in [content/rigs/humanoid_a.json](content/rigs/humanoid_a.json):
 
-- `blue_warrior`: the host's blue sword fighter. Its slot-1 module is a data-driven `blade_combo` with a three-hit ground combo and an airborne spin.
-- `red_mage`: the red client staff mage. Its slot-1 module is a data-driven `staff_cast` that fires a stunning orb and can follow up with a backward dash.
+- `blue_warrior`: the host's blue sword fighter. Its slot-1 module is a data-driven `blade_combo` with a three-hit ground combo (the first stage lunges 1 m forward) and an airborne spin.
+- `red_mage`: the red client staff mage. Its slot-1 module is a data-driven `staff_cast` that fires a stunning orb and can follow up with a 3 m backward dash.
 
 Validate them with:
 
@@ -41,11 +41,11 @@ Neither package has final model, animation, VFX, or SFX assets yet. Blue Warrior
 
 ## Combat and network spike
 
-The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, third-person mouse camera, jump, toggle air leg-tuck / grounded crouch (crouch speed 2/3), health, first-to-two rounds, and rematch. Blue has a three-hit sword combo with a 0.5 s knock-up on the third hit and an airborne spin that reflects projectiles. Red fires a stunning orb and can dash backward by pressing jump during the post-cast window.
+The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, third-person mouse camera, jump, toggle air leg-tuck / grounded crouch (crouch speed 2/3), health, first-to-two rounds, and rematch. Blue has a three-hit sword combo (the first stage lunges 1 m, the third hit knocks the target up for 0.5 s) and an airborne spin that reflects projectiles. Red fires a stunning orb and can dash 3 m backward by pressing jump during the post-cast window. Attacks lock ordinary movement and prevent new jumps; an already-running jump continues.
 
 The two characters come from CharacterData packages (`blue_warrior` and `red_mage`). Only each character's slot-1 basic attack is wired in so far.
 
-Controls: `WASD` camera-relative movement, mouse look, left mouse button attack, `SPACE` jump, `SHIFT` toggle crouch on ground / toggle leg-tuck in air, `R` rematch, `ESC` release mouse. Blue chains three ground sword stages with LMB and uses LMB while tucked in mid-air for the spin slash. Red fires with LMB; `SPACE` during the 0.5 s post-cast window dashes backward instead of jumping.
+Controls: `WASD` camera-relative movement, mouse look, left mouse button attack, `SPACE` jump, `SHIFT` toggle crouch on ground / toggle leg-tuck in air, `R` rematch, `ESC` release mouse. Blue chains three ground sword stages with LMB and uses LMB while tucked in mid-air for the spin slash. Red fires with LMB; `SPACE` during the 0.5 s post-cast window dashes 3 m backward instead of jumping. Movement and new jumps are ignored while an attack is active.
 
 See [docs/combat-spike.md](docs/combat-spike.md) and [docs/network-spike.md](docs/network-spike.md) for controls, tests, and limitations.
 

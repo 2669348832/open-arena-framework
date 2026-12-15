@@ -1,6 +1,6 @@
 # Red Mage staff prototype
 
-Status: implemented on 2026-12-15 in game version `0.7.0` (protocol `7`). The client plays the red `red_mage` package. The host is [Blue Warrior](blue-warrior.md).
+Status: implemented on 2026-12-15 in game version `0.8.0` (protocol `8`). The client plays the red `red_mage` package. The host is [Blue Warrior](blue-warrior.md).
 
 ## Weapon and cast
 
@@ -9,26 +9,27 @@ Status: implemented on 2026-12-15 in game version `0.7.0` (protocol `7`). The cl
 - The orb spawns at the staff's local position plus a small forward offset, uses the caster's facing direction, and keeps a constant height. It does not use gravity.
 - If no follow-up is taken, the cast holds for 0.5 s after active, then lowers the staff for 0.15 s and returns to idle.
 - The 0.5 s follow-up window starts when the active phase ends. Space pressed during startup or active is buffered and starts the dash when active ends. Space during the window starts it immediately.
+- Every attack phase roots normal movement and blocks normal jumps. The jump key remains the stage-2 input during startup/active/hold; during lowering and dash it is ignored. Once the whole attack sequence has returned to idle, Space is a normal jump again.
 
 ## Timing and projectile
 
-All values below are provisional unless the user specified them (0.3 m raise, 0.5 s jump window, 1 m backward move).
+All values below are provisional unless the user specified them (0.3 m raise, 0.5 s jump window, 3 m backward move).
 
 | Item | Value |
 |---|---|
 | Cast startup / active | 0.20 s / 0.10 s |
 | Follow-up window | 0.50 s after active |
 | Staff lower | 0.15 s |
-| Backward dash | 1.00 m in 0.15 s |
+| Backward dash | 3.00 m in 0.15 s (20 m/s before arena clamping) |
 | Orb speed / radius / lifetime | 14 m/s / 0.12 m / 2.0 s |
 | Orb damage / stun | 12 / 0.5 s |
 | Character health / move speed | 130 / 4.5 (inherited from the former red placeholder, provisional) |
 
 ### Backward dash (stage 2)
 
-- Space is the stage-2 input, not LMB. If pressed during the follow-up window, the mage moves backward 1.0 m relative to the facing direction at that moment. The motion is host-authoritative and clamped to the arena bounds, so a dash against the boundary may move less than 1.0 m.
+- Space is the stage-2 input, not LMB. If pressed during the follow-up window, the mage moves backward 3.0 m relative to the facing direction at that moment. The motion is host-authoritative and clamped to the arena bounds, so a dash against the boundary may move less than 3.0 m.
 - The dash ignores movement input and locks facing for its 0.15 s. It clears crouch/leg-tuck. Jump and Shift inputs during the dash are ignored.
-- Space pressed after the window has expired is a normal jump. Space during the lowering phase cancels the lowering and performs a normal jump.
+- Space during lowering or dash is ignored. After the sequence returns to idle, Space performs a normal jump.
 - LMB is ignored while the cast, follow-up, lowering, or dash is in progress. A new cast can start after the sequence returns to idle.
 - Casting is blocked while airborne, matching the default normal-attack rule. Crouched casts are allowed.
 
@@ -74,9 +75,10 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --test-red=orb --net-l
 | Flag | What it drives |
 |---|---|
 | `--test-red=orb` | Aims at the passive host and fires one orb; the orb hits and applies stun. |
-| `--test-red=dash` | Casts, then presses jump during the 0.5 s window; the mage moves 1 m backward. |
+| `--test-red=dash` | Casts, then presses jump during the 0.5 s window; the mage moves 3 m backward. |
 | `--test-red=dash-buffer` | Presses jump during startup; the dash starts when active ends. |
-| `--test-red=late-jump` | Presses jump after the window has expired; the mage performs a normal jump instead of a dash. |
+| `--test-red=late-jump` | Presses jump after the full cast sequence has returned to idle; the mage performs a normal jump instead of a dash. |
+| `--test-red=move-lock` | Holds movement input during the cast; the client position does not change. |
 | `--test-red=air-cast` | Jumps and tries to cast in the air; the cast is rejected. |
 | `--test-red=reflect-shot` | Aims and fires once for use with host `--test-blue=reflect`. |
 
@@ -89,4 +91,4 @@ Blue-side tests are listed in [blue-warrior.md](blue-warrior.md). Existing stanc
 - No local prediction for the client's own cast; animation comes from host snapshots.
 - Orbs do not collide with other projectiles, walls, or terrain. They only respect arena bounds, lifetime, and opponent capsules.
 - Only one attack skill is wired; the guard module in the package is data only.
-- Two-machine LAN testing with protocol `7` is still pending.
+- Two-machine LAN testing with protocol `8` is still pending.

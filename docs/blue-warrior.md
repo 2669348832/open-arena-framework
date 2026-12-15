@@ -1,6 +1,6 @@
 # Blue Warrior sword prototype
 
-Status: implemented on 2026-12-15 in game version `0.7.0` (protocol `7`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package.
+Status: implemented on 2026-12-15 in game version `0.8.0` (protocol `8`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package.
 
 ## Moveset
 
@@ -19,7 +19,7 @@ The table shows elevations in degrees with the azimuth in parentheses where it c
 | Ground 3 | forward-low (`-30`, `0`) → up (`+70`, `0`) | 0.07 s | 0.20 s | 16 | 2.05 m | 100° | sheathe |
 | Aerial spin | 360° around the character at `+10` elevation | 0.06 s | 0.36 s | 14 | 2.10 m | 360° | 0.16 s recovery |
 
-Ground 1 blends from the idle pose into its start pose during startup. Ground 2 and Ground 3 snap ("teleport") to their start pose. The sheathe animation takes `0.15` s and blends back to the right-hand idle pose.
+Ground 1 blends from the idle pose into its start pose during startup and performs a 1.0 m forward lunge during its active window. Ground 2 and Ground 3 snap ("teleport") to their start pose. The sheathe animation takes `0.15` s and blends back to the right-hand idle pose.
 
 Ground 3 applies a 0.5 s knock-up status on hit. The air spin reflects projectiles it touches, including the Red Mage's orb. Both are described below.
 
@@ -29,8 +29,9 @@ Ground 3 applies a 0.5 s knock-up status on hit. The air spin reflects projectil
 - If there is no buffered input, Ground 1 and Ground 2 enter a `0.5` s hold at the end pose. LMB during the hold advances immediately. If the hold expires, the sword sheathes.
 - Ground 3 has no hold: it sheathes as soon as its active window ends.
 - LMB while airborne is rejected unless the character is tucked. With a tucked airborne character it starts the air spin instead.
-- Jumping cancels an in-progress ground combo and returns the sword to idle.
-- Crouched ground attacks are still allowed. The swing plane remains at the standing midpoint so the sword does not clip into the ground.
+- Every attack phase roots normal movement and blocks new jumps. Facing and Shift stance input remain available, except during dash/status locks. Jump is ignored while a combo is in progress and works again once the attack sequence returns to idle; the ground combo can no longer be jump-cancelled.
+- The first stage's `forward_lunge` value drives the lunge. Its direction is captured when active begins and the movement is clamped to arena bounds. It is forced movement during the attack, separate from normal movement input.
+- An in-progress jump is not interrupted: vertical jump physics continues for the airborne spin (horizontal movement input is still rooted during the spin). Crouched ground attacks are still allowed. The swing plane remains at the standing midpoint so the sword does not clip into the ground.
 - Practice swings work while hosting alone; a target is not required to start the animation.
 - The air spin continues to completion even if the character lands during it. Landing while still tucked still switches to crouch through the normal stance rule.
 
@@ -54,7 +55,7 @@ The combat code reads these free-form `params` keys:
   - `idle.azimuth_degrees`, `idle.elevation_degrees`: resting pose at the right side.
 - `combo_window`: seconds the end pose is held while waiting for input (the user-facing 0.5 s window).
 - `sheathe_duration`: seconds used to return from the end pose to idle.
-- `stages`: array of ground stages. Each stage has `startup`, `active`, `damage`, `range`, `hit_arc_degrees`, `start`, and `end`. An optional `on_hit: {status, duration}` applies a status to a living target (Ground 3 uses `knockup`, `0.5`).
+- `stages`: array of ground stages. Each stage has `startup`, `active`, `damage`, `range`, `hit_arc_degrees`, `start`, and `end`. An optional `on_hit: {status, duration}` applies a status to a living target (Ground 3 uses `knockup`, `0.5`). An optional `forward_lunge` number moves the attacker forward during that stage's active window (Ground 1 uses `1.0` m).
 - `aerial`: air-spin parameters (`startup`, `active`, `recovery`, `damage`, `range`, `hit_arc_degrees`, `start`, `spin_degrees`, and `reflect_radius`).
 
 `start` and `end` objects contain `azimuth_degrees` and `elevation_degrees`. Another character using the same `blade_combo` kind can be added with different numbers or a different box sword without changing game code.
@@ -69,7 +70,7 @@ The validator checks the package envelope, not the free-form blade parameters.
 
 ## Network behavior
 
-Snapshots include an `attack_anim` object for each player: `action`, `stage`, `phase`, `elapsed`, and `duration`. The client knows the module kind from its local character data and plays the blade animation locally from that state, so phase changes are not tied to the 20 Hz packet rate for smoothness. Snapshots also carry per-player `stun_timer` / `knockup_timer` values and the active projectile list. This is why protocol `7` is required.
+Snapshots include an `attack_anim` object for each player: `action`, `stage`, `phase`, `elapsed`, and `duration`. The client knows the module kind from its local character data and plays the blade animation locally from that state, so phase changes are not tied to the 20 Hz packet rate for smoothness. Snapshots also carry per-player `stun_timer` / `knockup_timer` values and the active projectile list. The current handshake protocol is `8`; the snapshot layout was introduced in protocol `7`.
 
 ## Test scenarios
 
@@ -89,7 +90,9 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=3.5
 | `--test-blue=timeout` | One stage, a 0.5 s hold, then automatic sheathe. |
 | `--test-blue=air-block` | Jump and click without tucking; no attack may start. |
 | `--test-blue=air-spin` | Jump, tuck, click; one air spin. |
-| `--test-blue=jump-cancel` | Jump during a held ground combo; the action is cancelled. |
+| `--test-blue=jump-block` | Jump during a held ground combo; the jump is ignored and the combo continues. |
+| `--test-blue=lunge` | One first-stage attack; check the final position (1 m forward). |
+| `--test-blue=root` | During the hold, hold movement input and press jump; movement delta stays 0 and no jump starts. |
 | `--test-blue=knockup` | Blue moves into range, lands the three-hit combo on the mage, and injects remote attack/jump/stance inputs during the knock-up to show they are ignored. |
 | `--test-blue=reflect` | Blue jumps, tucks, and spins while a paired client fires an orb. Run the client with `--test-red=reflect-shot`. |
 
@@ -101,4 +104,5 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=3.5
 - Only slot 1 is wired. The guard module in the package is data only.
 - No vertical sword-trace hit detection. Statuses have no dedicated HUD label or VFX yet; the visible effect is the target's motion/inaction.
 - Knock-up and stun are full control locks (including movement and facing), matching "stop the current action and disable all modules".
-- Two-machine LAN testing with protocol `7` is still pending.
+- There is no player-vs-player collision; the 1 m first-stage lunge can overlap or pass through the opponent.
+- Two-machine LAN testing with protocol `8` is still pending.

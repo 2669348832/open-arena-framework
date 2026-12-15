@@ -74,10 +74,10 @@ Unknown top-level fields are rejected in v0.1; adding a field requires a schema 
 The v0.1 validator accepts free-form `params`; the Godot combat spike currently interprets these attack kinds:
 
 - `melee_sweep`: one startup/active/recovery swing using `damage`, `range`, `arc_degrees`, and the three timing fields.
-- `blade_combo`: a three-stage ground sword combo plus an optional airborne spin. The full parameter shape and current blue reference values are in [blue-warrior.md](blue-warrior.md).
-- `staff_cast`: a staff raise, a projectiles launch, and an optional jump-key follow-up dash. The current Red Mage parameter shape is in [red-mage.md](red-mage.md).
+- `blade_combo`: a three-stage ground sword combo plus an optional airborne spin. A stage may also declare a `forward_lunge` distance (Blue's first stage uses `1.0`). The full parameter shape and current blue reference values are in [blue-warrior.md](blue-warrior.md).
+- `staff_cast`: a staff raise, a projectile launch, and an optional jump-key follow-up dash. The current Red Mage parameter shape is in [red-mage.md](red-mage.md).
 
-The blade and staff modules also read an optional `on_hit: {"status": ..., "duration": ...}` object on a stage or projectile. Implemented status names are `stun` and `knockup`. Other kinds can be stored and validated as data but are not executed yet. A new character using one of these implemented kinds can be added without game-code changes if its behavior fits the existing generic parameters and primitive box weapon.
+The blade and staff modules also read an optional `on_hit: {"status": ..., "duration": ...}` object on a stage or projectile. Implemented status names are `stun` and `knockup`. The engine applies the attack-root rule (normal movement and new jumps blocked while any attack phase is active) to all attack kinds; it is not a per-character data field. Other kinds can be stored and validated as data but are not executed yet. A new character using one of these implemented kinds can be added without game-code changes if its behavior fits the existing generic parameters and primitive box weapon.
 
 ## Skills
 

@@ -49,8 +49,8 @@ Move with `WASD` in each window. The host owns movement; the client's character 
 
 ## Version check
 
-- Protocol version: `7`
-- Game version: read from `application/config/version` in `project.godot` (`0.7.0` for the red mage and status-effect revision)
+- Protocol version: `8`
+- Game version: read from `application/config/version` in `project.godot` (`0.8.0` for the attack-root, lunge, and 3 m backstep revision)
 
 On mismatch, the host sends a rejection reason and does not spawn the client. A mismatch can be tested with:
 
@@ -91,4 +91,4 @@ Client: STATE role=client local=<id> players=1(9.00,0.00), <id>(2.00,9.00)
 
 ## Next step
 
-The Week 2 combat loop is implemented in [combat-spike.md](combat-spike.md), and both characters' attack state, projectiles, and status effects replicate. The remaining acceptance step is a two-machine LAN combat test with protocol `7`.
+The Week 2 combat loop is implemented in [combat-spike.md](combat-spike.md), and both characters' attack state, projectiles, and status effects replicate. The remaining acceptance step is a two-machine LAN combat test with protocol `8`.
