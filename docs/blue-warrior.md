@@ -143,7 +143,7 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=4.5
 ## Current limits
 
 - Capsule body with procedural dual blades, off-hand short sword, guard bars, and no arm/hand/body skeletal animation. There is no sword trail and no character-specific audio yet (generic hit VFX and a procedural hit sound exist).
-- Slots 1-3, the guard, and the Wind passive are wired on the grey-box player. Formal models, skeletal animations, asset licensing, and the two-machine LAN test remain pending. Guarding suppresses normal stamina regeneration and applies the data hold drain as a net drain; the startup costs 1 stamina.
+- Slots 1-3, the guard, and the Wind passive are wired on the grey-box player. The v2 formal model files are imported under `content/characters/blue_warrior/models/` and asset licensing is recorded; display integration and skeletal animations are still pending. The two-machine LAN test also remains pending. Guarding suppresses normal stamina regeneration and applies the data hold drain as a net drain; the startup costs 1 stamina.
 - No vertical sword-mesh trace; melee uses a flat sector plus vertical body-overlap. The air spin can therefore pass over a crouched target. Statuses show a countdown label above the target and the control lock; there is no further status HUD or unique status VFX yet.
 - Knock-up and stun are full control locks (including movement and facing), matching "stop the current action and disable all modules".
 - There is no player-vs-player collision; the 1 m first-stage lunge can overlap or pass through the opponent.

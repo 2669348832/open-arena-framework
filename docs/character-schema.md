@@ -148,7 +148,7 @@ It checks required fields, allowed fields, references, rig existence, hitbox sha
 - No custom animation graph.
 - No full stat-cost weighting.
 - No character editor or submission pipeline.
-- No final visual assets. `visuals` is currently `null`.
+- No wired visual assets yet. The v2 model GLBs are imported under each character's `models/` folder, but `visuals` is still `null` and the game still uses capsule visuals; wiring them in is the next step.
 
 The acceptance test for this schema is not "the characters are balanced". It is:
 

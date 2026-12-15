@@ -2,7 +2,7 @@
 
 An open-source, data-driven 3D arena framework built with Godot 4. The long-term goal is a community-driven platform where characters, maps, and leagues live in the community, while official infrastructure stays small and transparent.
 
-> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters: a dual-blade swordsman with a returning short sword, a cross-guard and a stacking wind passive, and a staff mage with a posture-based orb, crescent sweep, moon-mirror guard and moonlit-charge passive. It also has a third-person mouse camera, status effects, hit feedback, jump, dodge/stamina, toggle leg-tuck/crouch, health, rounds, and rematch. There is no final art or character editor yet.
+> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters: a dual-blade swordsman with a returning short sword, a cross-guard and a stacking wind passive, and a staff mage with a posture-based orb, crescent sweep, moon-mirror guard and moonlit-charge passive. It also has a third-person mouse camera, status effects, hit feedback, jump, dodge/stamina, toggle leg-tuck/crouch, health, rounds, and rematch. The final v2 character and weapon model GLBs are now imported under each character package, but the game still renders capsule bodies and primitive weapons until display integration. There is no character editor yet.
 >
 > Current controls, test commands, known limitations, and next steps are recorded in [PROJECT_STATE.md](PROJECT_STATE.md).
 
@@ -37,13 +37,13 @@ Validate them with:
 python tools/validate_characters.py
 ```
 
-Neither package has final models or skeletal animation yet. The dual blades, boomerang, staff, orb, shield barriers, and guard poses are generated from primitive data, and the hit effects plus the short impact sound are procedural. Movesets and their grey-box implementations are documented in [docs/movesets.md](docs/movesets.md), [docs/blue-warrior.md](docs/blue-warrior.md), and [docs/red-mage.md](docs/red-mage.md).
+Both packages now include their v2 model files in `content/characters/<id>/models/`: a 50-bone character rig with finger bones, individual weapon GLBs, and Godot-extracted 2048 PBR textures. The game does not yet display them and still uses capsule bodies, primitive weapons, and procedural poses; there is no skeletal animation yet. Movesets and their grey-box implementations are documented in [docs/movesets.md](docs/movesets.md), [docs/blue-warrior.md](docs/blue-warrior.md), and [docs/red-mage.md](docs/red-mage.md).
 
 ## Combat and network spike
 
 The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol 11 / game 0.12.0 handshake, host-authoritative movement and attacks, third-person mouse camera, jump, right-click dodge with invulnerability and stamina, toggle air leg-tuck / grounded crouch (crouch speed 2/3), health, first-to-two rounds, and rematch. Blue has a three-hit sword combo (the first stage lunges 1 m, the third hit knocks the target up for 0.5 s), an airborne spin that reflects projectiles, a Q returning short-sword throw, an E cross-guard with a perfect parry, and the stacking Wind passive. Red fires a stunning orb on the ground or in the air with posture-based hit rules, can dash 3 m backward by pressing jump during the post-cast window, Q sweeps in a 150-degree arc with knockback, holds E for a moon-mirror guard that reflects orbs on a perfect parry, and charges the next orb after a completed backdash. Attacks no longer block ordinary movement; Blue can also jump during attacks (Red's cast still uses Space as its backstep input). Both characters have 6 stamina and regenerate 1/s; a dodge costs 3 and is invincible for 0.2 s (Blue 1.0 m, Red 2.0 m). Guards cost 1 stamina to start, drain while held, and break at 0.
 
-The two characters come from CharacterData packages (`blue_warrior` and `red_mage`). All three active slots, their guards, and their passives are wired in; formal animation and asset integration are still pending.
+The two characters come from CharacterData packages (`blue_warrior` and `red_mage`). All three active slots, their guards, and their passives are wired in; the v2 model files are imported, but their display integration and formal skeletal animation are still pending.
 
 Controls: `WASD` camera-relative movement, mouse look, left mouse button attack, `Q` slot 2, hold `E` to guard, right mouse button dodge in the held WASD direction (Blue 1.0 m / Red 2.0 m), `SPACE` jump, `SHIFT` toggle crouch on ground / toggle leg-tuck in air, `R` rematch, `ESC` release mouse. Blue chains three ground sword stages with LMB and uses LMB while tucked in mid-air for the spin slash. Red fires with LMB, on the ground or in the air; the orb's hit table depends on the caster's launch posture and the target's posture at impact (crouched targets only take crouch-cast orbs; tucked-air targets only take air-cast orbs). `SPACE` during startup/active/hold of a cast is the backstep input, and after the cast returns to idle it jumps normally. Attacks no longer block movement; Blue can jump during attacks. See [docs/movesets.md](docs/movesets.md) for guard, off-slot, and passive rules.
 
@@ -69,7 +69,7 @@ game/       Godot project: grey-box combat spike (in progress)
 docs/       architecture, roadmap, schema, decisions
 ```
 
-The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 grey-box combat spike. Both official prototypes are playable with three active slots, guards, and passives, plus basic hit feedback. The current focus remains character modeling (Blender) and formal skeletal animation; the grey-box rule set and procedural placeholders are implemented in 0.12.0.
+The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 grey-box combat spike. Both official prototypes are playable with three active slots, guards, and passives, plus basic hit feedback. The current focus has moved from character modeling to display integration and formal skeletal animation for the imported v2 models; the grey-box rule set and procedural placeholders are implemented in 0.12.0.
 
 ## Contributing
 
