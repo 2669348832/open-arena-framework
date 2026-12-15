@@ -160,6 +160,20 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-duel --auto-rem
 
 `--auto-rematch` makes the client request a rematch after the match ends. The host should reset round 1 and score 0-0. With the current mage and hit-stop, allow around 45 seconds; this run completed the match, the rematch reset, and a second full match. The winning side can vary.
 
+### Full-kit showcase
+
+`--auto-showcase` swaps the basic auto-attack loop for a demo controller. Both sides use Q, hold-E guards, projectile-timed parries, movement toward the opponent, and the red mage's backdash follow-up; the local camera rotates toward the opponent. Manual input is ignored and the mouse is not captured. A visible host window can be paired with a headless client:
+
+```text
+# Visible host window (blue)
+godot --path . -- --host --port=7777 --auto-showcase --auto-quit=180
+
+# Headless client (red)
+godot --headless --path . -- --join=127.0.0.1 --port=7777 --auto-showcase --auto-rematch --auto-quit=185
+```
+
+The two AIs finish matches on their own; the client requests a rematch while `--auto-rematch` is set. The main snapshot omits false/zero defaults for optional fields so multi-projectile showcase frames stay below the ENet MTU.
+
 ## Blue sword scenarios
 
 Host-only test flags; a client must join before the scenario starts. `--net-log` prints timestamped `BLADE`, `STAFF`, `PROJECTILE`, and `MATCH` lines.

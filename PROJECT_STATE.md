@@ -54,7 +54,7 @@
   - 第二个 20 Hz 小包（`_apply_skill_state`）：槽 2 的 `skill_anim`、Q 冷却、`weapon_away`、格挡 active/elapsed/hit/parry、被动层数与计时。
   - 每个玩家的 `stun_timer` / `knockup_timer`。
   - 当前飞行物列表：id、kind、owner、position、velocity、radius、empowered。客户端在 20 Hz 快照之间按速度外推显示；回旋短剑为旋转的银色短剑，法球为发光球。
-- 主快照和技能状态小包都保持在 ENet MTU 以内；0.12 的自动对战无 MTU 警告。飞行物外观按 kind 区分。
+- 主快照和技能状态小包都保持在 ENet MTU 以内；主快照对 false/0 的可选字段按默认值省略，在弹幕较多的全动作演出下也无 MTU 警告。飞行物外观按 kind 区分。
 - 战斗反馈本身不新增 RPC/快照字段：Host 在近战/法球命中处直接触发；Client 比较相邻快照的生命值，下降时在本地触发同一套表现。Host 顿帧期间仍按 20 Hz 继续发快照。（0.10 的体力快照字段和闪避 RPC 属于体力/闪避功能。）
 - 当前协议 `11`，游戏版本 `0.12.0`。0.12.0 新增 Q 的可靠 RPC、格挡按住输入字段和技能状态小包；0.11.0 及更早的客户端会被拒绝（`host has protocol 11 / game 0.12.0`）。旧窗口必须全部关闭重开。
 
@@ -185,9 +185,17 @@ godot --headless --path . -- --host --port=7780 --auto-duel --auto-quit=45 --net
 godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-duel --auto-rematch --auto-quit=44 --net-log
 ```
 
+全动作演出（房主显示窗口，红方为无头 AI；双方都会用 Q、格挡/招架、被动和后撤）：
+
+```text
+godot --path . -- --host --port=7777 --auto-showcase --auto-quit=180
+godot --headless --path . -- --join=127.0.0.1 --port=7777 --auto-showcase --auto-rematch --auto-quit=185
+```
+
 测试参数：
 
 - `--auto-rematch`：客户端在比赛结束后自动请求重赛。
+- `--auto-showcase`：双方由内置表演 AI 操控，使用完整动作模组；输入会被忽略，不捕获鼠标，镜头跟随对手。房主用窗口、客户端加 `--headless` 即可只看一个窗口。
 - `--test-crouch`：客户端加入后按一次 Shift（测试地面下蹲）。
 - `--test-jump`：加入后跳一次（测试普通跳跃，不会自动收腿）。
 - `--test-tuck`：加入后跳，并在空中按一次 Shift（测试收腿；落地自动切下蹲）。
@@ -266,6 +274,7 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 - 红色动作模组：`guard` + `boomerang` 正面格挡将 14 减至 2.8 且短剑不再造成回程伤害；`sweep` 命中；`empowered` 在后撤完成后获得 4 秒月华，下一颗法球日志为 `empowered=true damage=15.6`、命中 0.7 秒僵直。
 - 回归：`combo`、`air-spin`、`knockup`、`reflect` + `reflect-shot`、`dash-buffer` 继续通过；`knockup` 叠到 3 层风势，`dash-buffer` 也获得月华。
 - 自动对战：45 秒双进程无头测试完成 Host 2-0、自动重赛并开始下一场；两端 stderr 为空，无 MTU 警告、无脚本错误、无退出泄漏警告。
+- 全动作表演：`--auto-showcase` 双进程无头测试在 70 秒内完成两场以上并自动重赛，蓝方 Q、红方月环扫、后撤强化、双方格挡/招架均实际出现；35 秒重跑在多投射物下无 MTU 警告。
 - 版本拒绝：协议 `10` 客户端与游戏 `0.11.0` 客户端均被拒绝（`host has protocol 11 / game 0.12.0`）。
 - 未做：0.12.0 的人工试玩、真正双机 LAN 测试、正式模型/骨骼动画接入；正式动画和资产授权仍待确认。
 
@@ -370,6 +379,7 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 - 表现：新增蓝色左手短剑、回旋短剑飞行/旋转与隐藏、格挡盾面/交叉剑架、月镜圆盘、法球强化外观、HUD 冷却/被动/格挡状态和头顶 `GUARDING`/`GUARD HIT`/`PARRY!` 提示。
 - 文档：更新 `docs/movesets.md`、`docs/blue-warrior.md`、`docs/red-mage.md`、`docs/character-schema.md`、`docs/combat-spike.md`、`docs/network-spike.md`、README 和包内 README。
 - 验证：角色包 100/100 校验通过；Godot 编辑器/主场景加载无脚本错误；新增动作模组自动测试、既有回归测试、45 秒自动对战及协议 11 / 0.12.0 版本拒绝均通过（详见第 4 节）。
+- 追加演示：新增 `--auto-showcase` 表演 AI（Q、格挡/招架、后撤强化、镜头跟随对手；不捕获鼠标并忽略手动输入），并让主快照省略默认字段以消除多投射物时的 MTU 警告。
 - 仍未做：正式骨骼动画、正式模型接入、资产授权、校验器参数类型检查、人工试玩和真正双机 LAN 测试。
 
 **下一步顺序**

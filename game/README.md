@@ -28,3 +28,15 @@ Controls:
 - `ESC` — release / recapture the mouse
 
 Red may cast while airborne; the orb hit rule depends on the caster's launch posture and the target's posture at contact (see the combat doc). Blue can throw the left short sword with Q and locks slots 1/3 while it is away; Red can sweep with Q and raise the moon-mirror guard with E. The host is authoritative for movement, jump, crouch, attacks, skills, guard, passives, dodge, stamina, hit detection, health, and rounds. See [docs/combat-spike.md](../docs/combat-spike.md) and [docs/movesets.md](../docs/movesets.md) for test instructions and limitations.
+
+## Automated showcase
+
+`--auto-showcase` runs both characters with a built-in demo controller that uses Q, hold-E guards, perfect-parry timing against projectiles, the two passives, and the mage's backdash follow-up. The local camera follows the opponent. Manual input is ignored and the mouse is not captured, so it is a good way to watch a full-kit match.
+
+```text
+# Visible host window (blue)
+godot --path . -- --host --port=7777 --auto-showcase --auto-quit=180
+
+# Headless client (red); requests continuous rematches
+godot --headless --path . -- --join=127.0.0.1 --port=7777 --auto-showcase --auto-rematch --auto-quit=185
+```

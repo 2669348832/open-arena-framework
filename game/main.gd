@@ -136,6 +136,15 @@ var auto_duel: bool = false
 var auto_rematch: bool = false
 var auto_rematch_sent: bool = false
 var auto_duel_attack_accum: float = 0.0
+var auto_showcase: bool = false
+var showcase_attack_accum: float = 0.0
+var showcase_q_retry_cooldown: float = 0.0
+var showcase_guard_timer: float = 0.0
+var showcase_guard_cooldown: float = 0.0
+var showcase_guard_held: bool = false
+var showcase_guard_pending: bool = false
+var showcase_hold_seen: bool = false
+var showcase_cast_sequence: int = 0
 var test_jump: bool = false
 var test_crouch: bool = false
 var test_tuck: bool = false
@@ -198,6 +207,8 @@ func _parse_command_line() -> void:
 			test_version = arg.substr("--test-version=".length())
 		elif arg == "--auto-duel":
 			auto_duel = true
+		elif arg == "--auto-showcase":
+			auto_showcase = true
 		elif arg == "--auto-rematch":
 			auto_rematch = true
 		elif arg == "--test-jump":
@@ -608,8 +619,12 @@ func _on_hosting_started(host_id: int) -> void:
 		jump_pressed = true
 	if test_crouch:
 		stance_toggle_pressed = true
-	_set_mouse_captured(true)
-	_set_status("Hosting on port %d. Waiting for client..." % _get_port())
+	if not auto_showcase:
+		_set_mouse_captured(true)
+	if auto_showcase:
+		_set_status("Auto showcase: waiting for the red AI client...")
+	else:
+		_set_status("Hosting on port %d. Waiting for client..." % _get_port())
 	get_viewport().gui_release_focus()
 	_update_controls()
 
@@ -634,8 +649,12 @@ func _on_client_ready(assigned_id: int) -> void:
 		network.submit_jump()
 	elif test_crouch:
 		network.submit_stance_toggle()
-	_set_mouse_captured(true)
-	_set_status("Connected as client. WASD move, LMB attack, SPACE jump, SHIFT crouch/tuck.")
+	if not auto_showcase:
+		_set_mouse_captured(true)
+	if auto_showcase:
+		_set_status("Auto showcase client running.")
+	else:
+		_set_status("Connected as client. WASD move, LMB attack, SPACE jump, SHIFT crouch/tuck.")
 	get_viewport().gui_release_focus()
 	_update_match_ui()
 	_update_controls()
@@ -649,7 +668,10 @@ func _on_peer_joined(peer_id: int) -> void:
 	remote_peer_id = peer_id
 	_spawn_player(peer_id, false)
 	_host_start_match()
-	_set_status("Client %d joined. First to %d rounds." % [peer_id, WINS_NEEDED])
+	if auto_showcase:
+		_set_status("Auto showcase: blue (host) vs red AI. Input ignored. First to %d." % WINS_NEEDED)
+	else:
+		_set_status("Client %d joined. First to %d rounds." % [peer_id, WINS_NEEDED])
 	_update_match_ui()
 	_update_controls()
 	if not blue_test_scenario.is_empty():
@@ -2847,15 +2869,21 @@ func _projectile_snapshot() -> Array:
 	var payload: Array = []
 	for projectile_id in host_projectiles:
 		var projectile: Dictionary = host_projectiles[projectile_id]
-		payload.append({
+		var entry := {
 			"id": int(projectile_id),
-			"kind": str(projectile.get("kind", "orb")),
 			"owner": int(projectile.get("owner", 0)),
 			"position": projectile.get("position", Vector3.ZERO),
-			"velocity": projectile.get("velocity", Vector3.ZERO),
-			"radius": float(projectile.get("radius", 0.12)),
-			"empowered": bool(projectile.get("empowered", false))
-		})
+			"velocity": projectile.get("velocity", Vector3.ZERO)
+		}
+		var kind := str(projectile.get("kind", "orb"))
+		if kind != "orb":
+			entry.kind = kind
+		var radius := float(projectile.get("radius", 0.12))
+		if absf(radius - 0.12) > 0.0001:
+			entry.radius = radius
+		if bool(projectile.get("empowered", false)):
+			entry.empowered = true
+		payload.append(entry)
 	return payload
 
 
@@ -2995,7 +3023,7 @@ func _clear_projectiles() -> void:
 func _get_local_world_move() -> Vector2:
 	if has_test_input:
 		return test_input
-	if auto_duel and (role == "host" or role == "client"):
+	if (auto_duel or auto_showcase) and (role == "host" or role == "client"):
 		var opponent_id := _get_opponent_id()
 		if opponent_id != 0 and players.has(local_id) and players.has(opponent_id):
 			var local_pos: Vector3 = players[local_id].position
@@ -3027,7 +3055,7 @@ func _get_local_world_move() -> Vector2:
 
 
 func _get_local_yaw() -> float:
-	if auto_duel and (role == "host" or role == "client"):
+	if (auto_duel or auto_showcase) and (role == "host" or role == "client"):
 		var opponent_id := _get_opponent_id()
 		if opponent_id != 0 and players.has(local_id) and players.has(opponent_id):
 			var local_pos: Vector3 = players[local_id].position
@@ -3732,7 +3760,16 @@ func _request_skill2() -> void:
 		network.submit_skill2()
 
 
+func _request_jump() -> void:
+	if role == "host":
+		jump_pressed = true
+	elif role == "client":
+		network.submit_jump()
+
+
 func _is_local_guard_held() -> bool:
+	if auto_showcase:
+		return showcase_guard_held
 	if test_guard_override:
 		return test_guard_held
 	if _is_text_input_focused():
@@ -4950,27 +4987,39 @@ func _broadcast_snapshot() -> void:
 			continue
 		var state: Dictionary = player_states[peer_id]
 		var node: Node3D = players[peer_id]
-		players_payload[peer_id] = {
+		var player_payload := {
 			"position": node.position,
 			"rotation_y": node.rotation.y,
 			"health": state.health,
 			"stamina": float(state.get("stamina", state.get("max_stamina", DEFAULT_MAX_STAMINA))),
-			"score": state.score,
-			"crouching": state.crouching,
-			"tucking": state.tucking,
-			"airborne": not bool(state.on_ground),
-			"attack_anim": _attack_animation_snapshot(state.attack),
-			"stun_timer": float(state.get("stun_timer", 0.0)),
-			"knockup_timer": float(state.get("knockup_timer", 0.0))
+			"attack_anim": _attack_animation_snapshot(state.attack)
 		}
+		if int(state.get("score", 0)) != 0:
+			player_payload.score = int(state.score)
+		if bool(state.get("crouching", false)):
+			player_payload.crouching = true
+		if bool(state.get("tucking", false)):
+			player_payload.tucking = true
+		if not bool(state.get("on_ground", false)):
+			player_payload.airborne = true
+		if float(state.get("stun_timer", 0.0)) > 0.0:
+			player_payload.stun_timer = float(state.stun_timer)
+		if float(state.get("knockup_timer", 0.0)) > 0.0:
+			player_payload.knockup_timer = float(state.knockup_timer)
+		players_payload[peer_id] = player_payload
 	var snapshot := {
 		"players": players_payload,
-		"projectiles": _projectile_snapshot(),
-		"round": round_number,
-		"round_over": round_over,
-		"match_over": match_over,
-		"round_winner": round_winner
+		"round": round_number
 	}
+	var projectile_payload := _projectile_snapshot()
+	if not projectile_payload.is_empty():
+		snapshot.projectiles = projectile_payload
+	if round_over:
+		snapshot.round_over = true
+	if match_over:
+		snapshot.match_over = true
+	if round_winner != 0:
+		snapshot.round_winner = round_winner
 	network.broadcast_state(snapshot)
 	network.broadcast_skill_state(_skill_state_snapshot())
 	_update_match_ui()
@@ -5004,6 +5053,8 @@ func _skill_state_snapshot() -> Dictionary:
 
 
 func _input(event: InputEvent) -> void:
+	if auto_showcase:
+		return
 	if event is InputEventMouseMotion:
 		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 			var motion := event as InputEventMouseMotion
@@ -5201,6 +5252,7 @@ func _process(delta: float) -> void:
 
 	_update_combat_feedback(delta)
 	_sync_projectile_visuals()
+	_update_showcase_ai(delta)
 	_update_camera(delta)
 
 	if auto_duel and (role == "host" or role == "client"):
@@ -5231,6 +5283,181 @@ func _process(delta: float) -> void:
 		if log_accumulator >= 0.5:
 			log_accumulator = 0.0
 			_log_state()
+
+
+func _update_showcase_ai(delta: float) -> void:
+	if not auto_showcase or (role != "host" and role != "client"):
+		return
+	if not players.has(local_id) or not player_states.has(local_id):
+		return
+	var state: Dictionary = player_states[local_id]
+	showcase_attack_accum += delta
+	showcase_q_retry_cooldown = maxf(0.0, showcase_q_retry_cooldown - delta)
+	showcase_guard_cooldown = maxf(0.0, showcase_guard_cooldown - delta)
+	if showcase_guard_timer > 0.0:
+		showcase_guard_timer = maxf(showcase_guard_timer - delta, 0.0)
+		if showcase_guard_timer <= 0.0:
+			showcase_guard_held = false
+
+	var opponent_id := _get_opponent_id()
+	var has_opponent := (
+		opponent_id != 0
+		and players.has(opponent_id)
+		and player_states.has(opponent_id)
+	)
+	if has_opponent:
+		camera_yaw = wrapf(
+			lerp_angle(
+				camera_yaw,
+				_get_local_yaw(),
+				clampf(delta * 3.0, 0.0, 1.0)
+			),
+			-PI,
+			PI
+		)
+	if (
+		not has_opponent
+		or round_over
+		or match_over
+		or float(state.get("health", 0.0)) <= 0.0
+	):
+		showcase_guard_held = false
+		showcase_guard_timer = 0.0
+		showcase_guard_pending = false
+		return
+
+	var disabled := (
+		float(state.get("stun_timer", 0.0)) > 0.0
+		or float(state.get("knockup_timer", 0.0)) > 0.0
+		or _is_player_dodging(state)
+	)
+	if disabled:
+		showcase_guard_held = false
+		showcase_guard_timer = 0.0
+		showcase_guard_pending = false
+		return
+
+	var attack: Dictionary = state.get("attack", {})
+	var slot2: Dictionary = state.get("slot2", {})
+	var attack_phase := str(attack.get("phase", "idle"))
+	var slot2_phase := str(slot2.get("phase", "idle")) if not slot2.is_empty() else "idle"
+	var attack_idle := attack_phase == "idle"
+	var slot2_idle := slot2_phase == "idle"
+	var guard := _guard_state(state)
+	var guard_active := bool(guard.get("active", false))
+	var character_id := str(state.get("character_id", ""))
+	var on_ground := bool(state.get("on_ground", false))
+	var opponent_distance := _showcase_opponent_distance()
+	var stamina := float(state.get("stamina", 0.0))
+
+	# Red takes the second-cast hold window as a backstep, which also charges Moonlight.
+	if character_id == CHARACTER_CLIENT:
+		if attack_phase == "hold":
+			if not showcase_hold_seen:
+				showcase_hold_seen = true
+				showcase_cast_sequence += 1
+				if showcase_cast_sequence % 2 == 0:
+					_request_jump()
+		else:
+			showcase_hold_seen = false
+
+	if (
+		not guard_active
+		and showcase_guard_timer <= 0.0
+		and showcase_guard_cooldown <= 0.0
+		and not showcase_guard_pending
+		and on_ground
+		and stamina > 1.4
+	):
+		if (
+			_showcase_incoming_projectile_threat(character_id)
+			or opponent_distance <= 4.0
+		):
+			showcase_guard_pending = true
+
+	if showcase_guard_pending:
+		if attack_idle and slot2_idle and on_ground and stamina > 1.4:
+			showcase_guard_held = true
+			showcase_guard_timer = 0.38
+			showcase_guard_cooldown = 4.5
+			showcase_guard_pending = false
+		return
+
+	if showcase_guard_held or showcase_guard_timer > 0.0 or guard_active:
+		return
+
+	# Prefer slot 2 whenever both active slots are free; Red saves the sweep for close range.
+	if (
+		not slot2.is_empty()
+		and float(slot2.get("cooldown", 0.0)) <= 0.0
+		and attack_idle
+		and slot2_idle
+		and not bool(state.get("weapon_away", false))
+	):
+		var can_q := true
+		if character_id == CHARACTER_CLIENT and opponent_distance > 2.6:
+			can_q = false
+		if can_q and showcase_q_retry_cooldown <= 0.0:
+			_request_skill2()
+			showcase_q_retry_cooldown = 0.55
+			showcase_attack_accum = 0.0
+			return
+
+	if showcase_attack_accum >= 0.68:
+		showcase_attack_accum = 0.0
+		_request_attack()
+
+
+func _showcase_opponent_distance() -> float:
+	var opponent_id := _get_opponent_id()
+	if (
+		opponent_id == 0
+		or not players.has(local_id)
+		or not players.has(opponent_id)
+	):
+		return 999.0
+	var local_player: Node3D = players[local_id]
+	var opponent: Node3D = players[opponent_id]
+	return Vector2(
+		opponent.position.x - local_player.position.x,
+		opponent.position.z - local_player.position.z
+	).length()
+
+
+func _showcase_incoming_projectile_threat(character_id: String) -> bool:
+	if not players.has(local_id):
+		return false
+	var source: Dictionary = {}
+	if role == "host":
+		source = host_projectiles
+	elif role == "client":
+		source = remote_projectiles
+	else:
+		return false
+	var local_player: Node3D = players[local_id]
+	for projectile_id in source:
+		var projectile: Dictionary = source[projectile_id]
+		if int(projectile.get("owner", 0)) == local_id:
+			continue
+		if character_id == CHARACTER_HOST and str(projectile.get("kind", "orb")) != "orb":
+			continue
+		var projectile_position: Vector3 = projectile.get("position", Vector3.ZERO)
+		var horizontal := Vector2(
+			projectile_position.x - local_player.position.x,
+			projectile_position.z - local_player.position.z
+		)
+		if horizontal.length() > 1.8:
+			continue
+		var to_local := Vector3(
+			local_player.position.x - projectile_position.x,
+			0.0,
+			local_player.position.z - projectile_position.z
+		)
+		var velocity: Vector3 = projectile.get("velocity", Vector3.ZERO)
+		if velocity.length_squared() > 0.0001 and velocity.dot(to_local) < 0.0:
+			continue
+		return true
+	return false
 
 
 func _set_mouse_captured(captured: bool) -> void:
