@@ -14,7 +14,11 @@ const WINS_NEEDED := 2
 const AUTO_DUEL_ATTACK_INTERVAL := 0.6
 const DEFAULT_MOVE_SPEED := 5.5
 const DEFAULT_HEIGHT := 1.8
-const JUMP_HEIGHT_RATIO := 0.5
+const DEFAULT_MAX_STAMINA := 6.0
+const DEFAULT_STAMINA_REGEN := 1.0
+const DODGE_DISTANCE := 0.5
+const DODGE_DURATION := 0.2
+const DODGE_STAMINA_COST := 3.0
 const GRAVITY := 20.0
 const GROUND_Y := 0.0
 const BODY_RADIUS := 0.4
@@ -61,6 +65,10 @@ var jump_pressed: bool = false
 var stance_toggle_pressed: bool = false
 var local_attack_queued: bool = false
 var remote_attack_queued: bool = false
+var local_dodge_queued: bool = false
+var local_dodge_direction: Vector2 = Vector2.ZERO
+var remote_dodge_queued: bool = false
+var remote_dodge_direction: Vector2 = Vector2.ZERO
 var snapshot_accumulator: float = 0.0
 var player_root: Node3D
 var projectiles_root: Node3D
@@ -99,6 +107,10 @@ var host_health_label: Label
 var client_health_label: Label
 var host_health_bar: ProgressBar
 var client_health_bar: ProgressBar
+var host_stamina_label: Label
+var client_stamina_label: Label
+var host_stamina_bar: ProgressBar
+var client_stamina_bar: ProgressBar
 var result_label: Label
 
 var auto_host: bool = false
@@ -416,7 +428,7 @@ func _setup_ui() -> void:
 	content.add_child(status_label)
 
 	var help_label := Label.new()
-	help_label.text = "WASD move. Mouse look. LMB attack. SPACE jump (half height). SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue sword: LMB chains three ground slashes (first slash lunges 1m; attacks lock movement/jump); LMB while tucked in the air spins and reflects projectiles. Normal ground attacks are blocked while airborne.\nRed mage: LMB raises the staff and fires an orb; SPACE during the 0.5s post-cast window dashes back 3m."
+	help_label.text = "WASD move. Mouse look. LMB attack. RMB dodge in the held WASD direction (0.5m, 0.2s invincible, costs 3 stamina; max 6, +1/s; interrupts the current attack). SPACE jump. SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue sword: LMB chains three ground slashes (first slash lunges 1m); LMB while tucked in the air spins and reflects projectiles. Normal ground attacks are blocked while airborne. Attacks no longer stop ordinary movement; Blue can jump during attacks.\nRed mage: LMB raises the staff and fires an orb; SPACE during the 0.5s post-cast window dashes back 3m (the cast still owns SPACE as its dash input)."
 	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_label.add_theme_font_size_override("font_size", 11)
 	help_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.86))
@@ -459,11 +471,23 @@ func _setup_match_ui() -> void:
 	host_health_bar = _make_health_bar(HOST_COLOR)
 	content.add_child(host_health_bar)
 
+	host_stamina_label = Label.new()
+	host_stamina_label.text = "Host stamina"
+	content.add_child(host_stamina_label)
+	host_stamina_bar = _make_health_bar(Color(0.95, 0.78, 0.30))
+	content.add_child(host_stamina_bar)
+
 	client_health_label = Label.new()
 	client_health_label.text = "Client"
 	content.add_child(client_health_label)
 	client_health_bar = _make_health_bar(CLIENT_COLOR)
 	content.add_child(client_health_bar)
+
+	client_stamina_label = Label.new()
+	client_stamina_label.text = "Client stamina"
+	content.add_child(client_stamina_label)
+	client_stamina_bar = _make_health_bar(Color(0.95, 0.78, 0.30))
+	content.add_child(client_stamina_bar)
 
 	result_label = Label.new()
 	result_label.text = ""
@@ -501,6 +525,7 @@ func _connect_network_signals() -> void:
 	network.remote_jump_received.connect(_on_remote_jump_received)
 	network.remote_stance_toggle_received.connect(_on_remote_stance_toggle_received)
 	network.remote_attack_received.connect(_on_remote_attack_received)
+	network.remote_dodge_received.connect(_on_remote_dodge_received)
 	network.remote_rematch_received.connect(_on_remote_rematch_received)
 	network.remote_state_received.connect(_on_remote_state_received)
 
@@ -671,6 +696,12 @@ func _on_remote_attack_received() -> void:
 		remote_attack_queued = true
 
 
+func _on_remote_dodge_received(direction: Vector2) -> void:
+	if role == "host":
+		remote_dodge_queued = true
+		remote_dodge_direction = direction
+
+
 func _on_remote_rematch_received() -> void:
 	if role == "host" and match_over:
 		_host_start_match()
@@ -707,6 +738,11 @@ func _on_remote_state_received(snapshot: Dictionary) -> void:
 					"target_id": int(peer_id),
 					"damage": previous_health - float(state.health)
 				})
+			state.stamina = clampf(
+				float(info.get("stamina", state.get("stamina", state.max_stamina))),
+				0.0,
+				float(state.max_stamina)
+			)
 			state.max_health = float(info.get("max_health", state.max_health))
 			state.score = int(info.get("score", 0))
 			_apply_remote_attack_animation(peer_id, info.get("attack_anim", {}))
@@ -796,6 +832,10 @@ func _reset_match_fields() -> void:
 	stance_toggle_pressed = false
 	local_attack_queued = false
 	remote_attack_queued = false
+	local_dodge_queued = false
+	local_dodge_direction = Vector2.ZERO
+	remote_dodge_queued = false
+	remote_dodge_direction = Vector2.ZERO
 	snapshot_accumulator = 0.0
 	auto_duel_attack_accum = 0.0
 	_reset_combat_feedback()
@@ -831,6 +871,10 @@ func _host_reset_match_fields() -> void:
 	stance_toggle_pressed = false
 	local_attack_queued = false
 	remote_attack_queued = false
+	local_dodge_queued = false
+	local_dodge_direction = Vector2.ZERO
+	remote_dodge_queued = false
+	remote_dodge_direction = Vector2.ZERO
 	snapshot_accumulator = 0.0
 	auto_duel_attack_accum = 0.0
 	if not player_states.is_empty():
@@ -852,6 +896,12 @@ func _host_reset_round_state() -> void:
 		state.current_height = state.standing_height
 		state.vertical_velocity = 0.0
 		state.on_ground = true
+		state.stamina = state.max_stamina
+		state.dodge_timer = 0.0
+		state.dodge_elapsed = 0.0
+		state.dodge_duration = 0.0
+		state.dodge_start = Vector3.ZERO
+		state.dodge_end = Vector3.ZERO
 		state.stun_timer = 0.0
 		state.knockup_timer = 0.0
 		state.knockup_elapsed = 0.0
@@ -1040,6 +1090,10 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"max_health": max_health,
 		"health": max_health,
 		"move_speed": float(stats.get("move_speed", DEFAULT_MOVE_SPEED)),
+		"max_stamina": CharacterData.get_max_stamina(character),
+		"stamina": CharacterData.get_max_stamina(character),
+		"stamina_regen": CharacterData.get_stamina_regen(character),
+		"jump_height": CharacterData.get_jump_height(character),
 		"standing_height": standing_height,
 		"current_height": standing_height,
 		"body_bottom": 0.0,
@@ -1054,6 +1108,11 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"knockup_duration": 0.0,
 		"knockup_start_y": 0.0,
 		"knockup_launch_velocity": 0.0,
+		"dodge_timer": 0.0,
+		"dodge_elapsed": 0.0,
+		"dodge_duration": 0.0,
+		"dodge_start": Vector3.ZERO,
+		"dodge_end": Vector3.ZERO,
 		"score": 0,
 		"attack": attack_state
 	}
@@ -1824,6 +1883,8 @@ func _projectile_hits_player(projectile: Dictionary, target_id: int) -> bool:
 	if not player_states.has(target_id) or not players.has(target_id):
 		return false
 	var state: Dictionary = player_states[target_id]
+	if _is_player_dodging(state):
+		return false
 	if float(state.get("health", 0.0)) <= 0.0:
 		return false
 	var target: Node3D = players[target_id]
@@ -2054,16 +2115,14 @@ func _is_player_dashing(attack: Dictionary) -> bool:
 	)
 
 
-func _is_player_attacking(attack: Dictionary) -> bool:
-	return str(attack.get("phase", "idle")) != "idle"
-
-
 func _host_apply_input(
 	peer_id: int,
 	movement: Vector2,
 	yaw: float,
 	jump_requested: bool,
 	stance_toggle_requested: bool,
+	dodge_requested: bool,
+	dodge_direction: Vector2,
 	delta: float
 ) -> void:
 	if not players.has(peer_id) or not player_states.has(peer_id):
@@ -2072,6 +2131,10 @@ func _host_apply_input(
 	if float(state.health) <= 0.0:
 		return
 	var player: Node3D = players[peer_id]
+
+	_host_regen_stamina(state, delta)
+	if dodge_requested:
+		_host_try_start_dodge(peer_id, state, dodge_direction, yaw)
 	var attack: Dictionary = state.attack
 
 	var was_airborne := not bool(state.on_ground)
@@ -2080,9 +2143,13 @@ func _host_apply_input(
 	var was_stunned := float(state.get("stun_timer", 0.0)) > 0.0
 	var was_knocked := float(state.get("knockup_timer", 0.0)) > 0.0
 	var disabled := was_stunned or was_knocked
+	var dodging := _is_player_dodging(state)
 	var dashing := _is_player_dashing(attack)
 
 	if disabled:
+		if dodging:
+			_host_cancel_dodge(state, "status")
+			dodging = false
 		state.crouching = false
 		state.tucking = false
 		if str(attack.get("phase", "idle")) != "idle":
@@ -2094,17 +2161,17 @@ func _host_apply_input(
 	else:
 		player.rotation.y = yaw
 		var jump_consumed := false
-		if jump_requested:
+		if jump_requested and not dodging:
 			jump_consumed = _host_mage_consume_jump(peer_id, state, attack)
 			dashing = _is_player_dashing(attack)
 		if (
 			jump_requested
 			and not jump_consumed
 			and not dashing
-			and not _is_player_attacking(attack)
+			and not dodging
 			and bool(state.on_ground)
 		):
-			var jump_height := float(state.standing_height) * JUMP_HEIGHT_RATIO
+			var jump_height := float(state.get("jump_height", float(state.standing_height) * 0.5))
 			state.vertical_velocity = sqrt(2.0 * GRAVITY * jump_height)
 			state.on_ground = false
 			state.crouching = false
@@ -2114,7 +2181,7 @@ func _host_apply_input(
 
 		# Shift is a toggle. On the ground it toggles crouch; in the air it toggles
 		# the leg tuck. It is never a crouch while airborne.
-		if stance_toggle_requested and not dashing:
+		if stance_toggle_requested and not dashing and not dodging:
 			if bool(state.on_ground):
 				state.crouching = not bool(state.crouching)
 				state.tucking = false
@@ -2186,22 +2253,120 @@ func _host_apply_input(
 		_update_player_visual(peer_id)
 
 	dashing = _is_player_dashing(attack)
-	var move := movement.limit_length(1.0)
-	var speed := float(state.get("move_speed", DEFAULT_MOVE_SPEED))
-	if bool(state.crouching) and bool(state.on_ground):
-		speed *= 2.0 / 3.0
-	if disabled or dashing or _is_player_attacking(attack):
-		move = Vector2.ZERO
-	player.position.x = clampf(
-		player.position.x + move.x * speed * delta,
-		-ARENA_HALF_EXTENT,
-		ARENA_HALF_EXTENT
-	)
-	player.position.z = clampf(
-		player.position.z + move.y * speed * delta,
-		-ARENA_HALF_EXTENT,
-		ARENA_HALF_EXTENT
-	)
+	if dodging:
+		_host_update_dodge(peer_id, state, player, delta)
+	else:
+		var move := movement.limit_length(1.0)
+		var speed := float(state.get("move_speed", DEFAULT_MOVE_SPEED))
+		if bool(state.crouching) and bool(state.on_ground):
+			speed *= 2.0 / 3.0
+		if disabled or dashing:
+			move = Vector2.ZERO
+		player.position.x = clampf(
+			player.position.x + move.x * speed * delta,
+			-ARENA_HALF_EXTENT,
+			ARENA_HALF_EXTENT
+		)
+		player.position.z = clampf(
+			player.position.z + move.y * speed * delta,
+			-ARENA_HALF_EXTENT,
+			ARENA_HALF_EXTENT
+		)
+
+
+func _host_regen_stamina(state: Dictionary, delta: float) -> void:
+	var maximum := maxf(float(state.get("max_stamina", DEFAULT_MAX_STAMINA)), 0.0)
+	var rate := maxf(float(state.get("stamina_regen", DEFAULT_STAMINA_REGEN)), 0.0)
+	var current := float(state.get("stamina", 0.0))
+	state.stamina = minf(maximum, current + rate * delta)
+
+
+func _is_player_dodging(state: Dictionary) -> bool:
+	return float(state.get("dodge_timer", 0.0)) > 0.0
+
+
+func _host_try_start_dodge(
+	peer_id: int,
+	state: Dictionary,
+	direction: Vector2,
+	fallback_yaw: float
+) -> bool:
+	if not players.has(peer_id):
+		return false
+	if float(state.get("health", 0.0)) <= 0.0:
+		return false
+	if float(state.get("stun_timer", 0.0)) > 0.0 or float(state.get("knockup_timer", 0.0)) > 0.0:
+		return false
+	if _is_player_dodging(state):
+		return false
+	if float(state.get("stamina", 0.0)) < DODGE_STAMINA_COST:
+		if net_log:
+			print("MATCH dodge_blocked t=%.3f peer=%d reason=stamina stamina=%.2f" % [
+				Time.get_ticks_msec() / 1000.0, peer_id, float(state.get("stamina", 0.0))
+			])
+		return false
+
+	var dodge_direction := direction.limit_length(1.0)
+	if dodge_direction.length_squared() < 0.0001:
+		dodge_direction = Vector2(sin(fallback_yaw), cos(fallback_yaw))
+	dodge_direction = dodge_direction.normalized()
+
+	if str(state.attack.get("phase", "idle")) != "idle":
+		_host_cancel_attack(state, "dodge")
+
+	var player: Node3D = players[peer_id]
+	var start := player.position
+	var end := start + Vector3(dodge_direction.x, 0.0, dodge_direction.y) * DODGE_DISTANCE
+	end.x = clampf(end.x, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
+	end.z = clampf(end.z, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
+	end.y = start.y
+
+	state.stamina = maxf(0.0, float(state.get("stamina", 0.0)) - DODGE_STAMINA_COST)
+	state.dodge_duration = DODGE_DURATION
+	state.dodge_elapsed = 0.0
+	state.dodge_timer = DODGE_DURATION
+	state.dodge_start = start
+	state.dodge_end = end
+	if net_log:
+		print("MATCH dodge t=%.3f peer=%d distance=%.2f duration=%.2f stamina=%.2f dir=(%.2f,%.2f)" % [
+			Time.get_ticks_msec() / 1000.0, peer_id, DODGE_DISTANCE, DODGE_DURATION,
+			float(state.stamina), dodge_direction.x, dodge_direction.y
+		])
+	return true
+
+
+func _host_update_dodge(
+	peer_id: int,
+	state: Dictionary,
+	player: Node3D,
+	delta: float
+) -> void:
+	var duration := maxf(float(state.get("dodge_duration", DODGE_DURATION)), 0.001)
+	var elapsed := minf(float(state.get("dodge_elapsed", 0.0)) + delta, duration)
+	var start: Vector3 = state.get("dodge_start", player.position)
+	var end: Vector3 = state.get("dodge_end", player.position)
+	var weight := clampf(elapsed / duration, 0.0, 1.0)
+	player.position.x = lerp(float(start.x), float(end.x), weight)
+	player.position.z = lerp(float(start.z), float(end.z), weight)
+	state.dodge_elapsed = elapsed
+	state.dodge_timer = maxf(duration - elapsed, 0.0)
+	if elapsed >= duration:
+		state.dodge_timer = 0.0
+		if net_log:
+			print("MATCH dodge_end t=%.3f peer=%d stamina=%.2f" % [
+				Time.get_ticks_msec() / 1000.0, peer_id, float(state.get("stamina", 0.0))
+			])
+
+
+func _host_cancel_dodge(state: Dictionary, reason: String) -> void:
+	if not _is_player_dodging(state):
+		return
+	if net_log:
+		print("MATCH cancel dodge t=%.3f peer=%s reason=%s" % [
+			Time.get_ticks_msec() / 1000.0, str(state.get("peer_id", "?")), reason
+		])
+	state.dodge_timer = 0.0
+	state.dodge_elapsed = 0.0
 
 
 func _request_attack() -> void:
@@ -2209,6 +2374,15 @@ func _request_attack() -> void:
 		local_attack_queued = true
 	elif role == "client":
 		network.submit_attack()
+
+
+func _request_dodge() -> void:
+	var direction := _get_local_world_move()
+	if role == "host":
+		local_dodge_queued = true
+		local_dodge_direction = direction
+	elif role == "client":
+		network.submit_dodge(direction)
 
 
 func _request_rematch() -> void:
@@ -2228,6 +2402,8 @@ func _host_try_start_attack(peer_id: int) -> void:
 	if state.health <= 0.0:
 		return
 	if float(state.get("stun_timer", 0.0)) > 0.0 or float(state.get("knockup_timer", 0.0)) > 0.0:
+		return
+	if _is_player_dodging(state):
 		return
 	var attack: Dictionary = state.attack
 	if str(attack.get("mode", "")) == "blade_combo":
@@ -2586,7 +2762,12 @@ func _host_update_blade_attack(
 		_host_reset_attack_state(attack)
 	elif phase == "recovery":
 		_blade_log("peer=%d aerial recovery_done" % peer_id)
+		# The air spin should not leave the warrior crouched when the recovery
+		# ends, even if the jump landed during the spin.
+		state.crouching = false
+		state.tucking = false
 		_host_reset_attack_state(attack)
+		_update_player_visual(peer_id)
 
 
 func _host_blade_finish_active(peer_id: int, attack: Dictionary) -> void:
@@ -2725,6 +2906,8 @@ func _host_try_hit_with_params(attacker_id: int, hit_params: Dictionary) -> void
 
 	var attacker_state: Dictionary = player_states[attacker_id]
 	var target_state: Dictionary = player_states[target_id]
+	if _is_player_dodging(target_state):
+		return
 	var attack: Dictionary = attacker_state.attack
 	var attacker: Node3D = players[attacker_id]
 	var target: Node3D = players[target_id]
@@ -2741,6 +2924,25 @@ func _host_try_hit_with_params(attacker_id: int, hit_params: Dictionary) -> void
 		var half_arc := deg_to_rad(arc_degrees * 0.5)
 		if angle > half_arc:
 			return
+
+	var attacker_bottom := (
+		float(attacker.position.y)
+		+ float(attacker_state.get("body_bottom", 0.0))
+	)
+	var attacker_top := (
+		float(attacker.position.y)
+		+ float(attacker_state.get("body_top", attacker_state.get("standing_height", DEFAULT_HEIGHT)))
+	)
+	var target_bottom := (
+		float(target.position.y)
+		+ float(target_state.get("body_bottom", 0.0))
+	)
+	var target_top := (
+		float(target.position.y)
+		+ float(target_state.get("body_top", target_state.get("standing_height", DEFAULT_HEIGHT)))
+	)
+	if target_top < attacker_bottom or target_bottom > attacker_top:
+		return
 
 	var damage := float(hit_params.get("damage", 0.0))
 	target_state.health = maxf(0.0, float(target_state.health) - damage)
@@ -2779,7 +2981,10 @@ func _host_apply_on_hit_status(target_id: int, hit_config: Dictionary) -> void:
 func _host_apply_status(target_id: int, status_name: String, duration: float) -> void:
 	if duration <= 0.0 or not player_states.has(target_id) or not players.has(target_id):
 		return
-	if float(player_states[target_id].get("health", 0.0)) <= 0.0:
+	var target_state: Dictionary = player_states[target_id]
+	if float(target_state.get("health", 0.0)) <= 0.0:
+		return
+	if _is_player_dodging(target_state):
 		return
 	if status_name == "stun":
 		_host_apply_stun(target_id, duration)
@@ -2790,6 +2995,7 @@ func _host_apply_status(target_id: int, status_name: String, duration: float) ->
 func _host_apply_stun(target_id: int, duration: float) -> void:
 	var state: Dictionary = player_states[target_id]
 	_host_cancel_attack(state, "stun")
+	_host_cancel_dodge(state, "stun")
 	var was_crouching := bool(state.crouching)
 	var was_tucking := bool(state.tucking)
 	state.stun_timer = maxf(float(state.get("stun_timer", 0.0)), duration)
@@ -2807,6 +3013,7 @@ func _host_apply_knockup(target_id: int, duration: float) -> void:
 	var state: Dictionary = player_states[target_id]
 	var player: Node3D = players[target_id]
 	_host_cancel_attack(state, "knockup")
+	_host_cancel_dodge(state, "knockup")
 	var safe_duration := maxf(duration, 0.001)
 	var start_y := float(player.position.y)
 	state.knockup_duration = safe_duration
@@ -2899,9 +3106,18 @@ func _update_match_ui() -> void:
 		]
 		host_health_bar.max_value = float(host_state.max_health)
 		host_health_bar.value = float(host_state.health)
+		host_stamina_label.text = "Host stamina  %.1f/%.1f" % [
+			float(host_state.get("stamina", 0.0)),
+			float(host_state.get("max_stamina", DEFAULT_MAX_STAMINA))
+		]
+		host_stamina_bar.max_value = float(host_state.get("max_stamina", DEFAULT_MAX_STAMINA))
+		host_stamina_bar.value = float(host_state.get("stamina", 0.0))
 	else:
 		host_health_label.text = "Host"
 		host_health_bar.value = 0.0
+		host_stamina_label.text = "Host stamina"
+		host_stamina_bar.max_value = DEFAULT_MAX_STAMINA
+		host_stamina_bar.value = 0.0
 
 	if not client_state.is_empty():
 		client_health_label.text = "Client · %s  %d/%d" % [
@@ -2909,9 +3125,18 @@ func _update_match_ui() -> void:
 		]
 		client_health_bar.max_value = float(client_state.max_health)
 		client_health_bar.value = float(client_state.health)
+		client_stamina_label.text = "Client stamina  %.1f/%.1f" % [
+			float(client_state.get("stamina", 0.0)),
+			float(client_state.get("max_stamina", DEFAULT_MAX_STAMINA))
+		]
+		client_stamina_bar.max_value = float(client_state.get("max_stamina", DEFAULT_MAX_STAMINA))
+		client_stamina_bar.value = float(client_state.get("stamina", 0.0))
 	else:
 		client_health_label.text = "Client — waiting"
 		client_health_bar.value = 0.0
+		client_stamina_label.text = "Client stamina"
+		client_stamina_bar.max_value = DEFAULT_MAX_STAMINA
+		client_stamina_bar.value = 0.0
 
 	score_label.text = _score_text()
 	round_label.text = "ROUND %d" % round_number
@@ -2998,6 +3223,7 @@ func _broadcast_snapshot() -> void:
 			"position": node.position,
 			"rotation_y": node.rotation.y,
 			"health": state.health,
+			"stamina": float(state.get("stamina", state.get("max_stamina", DEFAULT_MAX_STAMINA))),
 			"score": state.score,
 			"crouching": state.crouching,
 			"tucking": state.tucking,
@@ -3032,9 +3258,18 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton:
 		var mouse_button := event as InputEventMouseButton
-		if mouse_button.pressed and mouse_button.button_index == MOUSE_BUTTON_LEFT:
+		if (
+			mouse_button.pressed
+			and mouse_button.button_index == MOUSE_BUTTON_LEFT
+		):
 			if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 				_request_attack()
+		elif (
+			mouse_button.pressed
+			and mouse_button.button_index == MOUSE_BUTTON_RIGHT
+		):
+			if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+				_request_dodge()
 		return
 
 	if not (event is InputEventKey):
@@ -3080,18 +3315,26 @@ func _physics_process(delta: float) -> void:
 			jump_pressed = false
 			var local_stance_toggle := stance_toggle_pressed
 			stance_toggle_pressed = false
+			var local_dodge := local_dodge_queued
+			local_dodge_queued = false
+			var local_dodge_dir := local_dodge_direction
+			local_dodge_direction = Vector2.ZERO
 			_host_apply_input(
 				local_id, _get_local_world_move(), _get_local_yaw(),
-				local_jump, local_stance_toggle, delta
+				local_jump, local_stance_toggle, local_dodge, local_dodge_dir, delta
 			)
 			if remote_peer_id != 0:
 				var remote_jump := remote_jump_pressed
 				remote_jump_pressed = false
 				var remote_stance_toggle := remote_stance_toggle_pressed
 				remote_stance_toggle_pressed = false
+				var remote_dodge := remote_dodge_queued
+				remote_dodge_queued = false
+				var remote_dodge_dir := remote_dodge_direction
+				remote_dodge_direction = Vector2.ZERO
 				_host_apply_input(
 					remote_peer_id, remote_move, remote_yaw,
-					remote_jump, remote_stance_toggle, delta
+					remote_jump, remote_stance_toggle, remote_dodge, remote_dodge_dir, delta
 				)
 			if local_attack_queued:
 				local_attack_queued = false
@@ -3107,6 +3350,10 @@ func _physics_process(delta: float) -> void:
 			remote_stance_toggle_pressed = false
 			local_attack_queued = false
 			remote_attack_queued = false
+			local_dodge_queued = false
+			local_dodge_direction = Vector2.ZERO
+			remote_dodge_queued = false
+			remote_dodge_direction = Vector2.ZERO
 		_host_update_attacks(delta)
 		_host_update_projectiles(delta)
 		_host_advance_rounds(delta)
@@ -3301,7 +3548,7 @@ func _run_blue_test(scenario: String) -> void:
 			await get_tree().create_timer(0.10).timeout
 			_request_attack()
 			await get_tree().create_timer(1.0).timeout
-		"jump-block":
+		"jump-attack":
 			_request_attack()
 			await get_tree().create_timer(0.25).timeout
 			jump_pressed = true
@@ -3310,19 +3557,18 @@ func _run_blue_test(scenario: String) -> void:
 			_request_attack()
 			await get_tree().create_timer(0.30).timeout
 			await get_tree().create_timer(0.70).timeout
-		"root":
+		"move-attack":
 			_request_attack()
 			await get_tree().create_timer(0.25).timeout
-			var root_before: Vector3 = players[local_id].position
+			var move_before: Vector3 = players[local_id].position
 			has_test_input = true
 			test_input = Vector2(0.0, -1.0)
-			jump_pressed = true
 			await get_tree().create_timer(0.20).timeout
-			var root_after: Vector3 = players[local_id].position
-			_blade_log("TEST_BLUE root movement delta=(%.2f,%.2f,%.2f)" % [
-				root_after.x - root_before.x,
-				root_after.y - root_before.y,
-				root_after.z - root_before.z
+			var move_after: Vector3 = players[local_id].position
+			_blade_log("TEST_BLUE move-attack movement delta=(%.2f,%.2f,%.2f)" % [
+				move_after.x - move_before.x,
+				move_after.y - move_before.y,
+				move_after.z - move_before.z
 			])
 			has_test_input = false
 			test_input = Vector2.ZERO
@@ -3365,6 +3611,88 @@ func _run_blue_test(scenario: String) -> void:
 			await get_tree().create_timer(0.10).timeout
 			_request_attack()
 			await get_tree().create_timer(1.2).timeout
+		"spin-range":
+			camera_yaw = -PI / 2.0
+			has_test_input = true
+			test_input = Vector2(1.0, 0.0)
+			await get_tree().create_timer(0.42).timeout
+			has_test_input = false
+			test_input = Vector2.ZERO
+			await get_tree().create_timer(0.05).timeout
+			jump_pressed = true
+			await get_tree().create_timer(0.12).timeout
+			stance_toggle_pressed = true
+			await get_tree().create_timer(0.10).timeout
+			_request_attack()
+			await get_tree().create_timer(1.20).timeout
+			var spin_target: Dictionary = player_states.get(remote_peer_id, {})
+			_blade_log("TEST_BLUE spin-range target_hp=%.0f crouch=%s" % [
+				float(spin_target.get("health", -1.0)),
+				str(spin_target.get("crouching", false))
+			])
+		"crouch-orb":
+			stance_toggle_pressed = true
+			await get_tree().create_timer(1.20).timeout
+		"dodge":
+			has_test_input = true
+			test_input = Vector2(0.0, 1.0)
+			var dodge1_before: Vector3 = players[local_id].position
+			_request_dodge()
+			has_test_input = false
+			test_input = Vector2.ZERO
+			await get_tree().create_timer(0.25).timeout
+			var dodge1_after: Vector3 = players[local_id].position
+			var dodge_state1: Dictionary = player_states.get(local_id, {})
+			_blade_log("TEST_BLUE dodge1 delta=(%.2f,%.2f,%.2f) stamina=%.2f" % [
+				dodge1_after.x - dodge1_before.x,
+				dodge1_after.y - dodge1_before.y,
+				dodge1_after.z - dodge1_before.z,
+				float(dodge_state1.get("stamina", 0.0))
+			])
+			await get_tree().create_timer(1.00).timeout
+			var dodge_state_regen: Dictionary = player_states.get(local_id, {})
+			_blade_log("TEST_BLUE dodge_regen stamina=%.2f" % [
+				float(dodge_state_regen.get("stamina", 0.0))
+			])
+			has_test_input = true
+			test_input = Vector2(1.0, 0.0)
+			var dodge2_before: Vector3 = players[local_id].position
+			_request_dodge()
+			has_test_input = false
+			test_input = Vector2.ZERO
+			await get_tree().create_timer(0.25).timeout
+			var dodge2_after: Vector3 = players[local_id].position
+			var dodge_state2: Dictionary = player_states.get(local_id, {})
+			_blade_log("TEST_BLUE dodge2 delta=(%.2f,%.2f,%.2f) stamina=%.2f" % [
+				dodge2_after.x - dodge2_before.x,
+				dodge2_after.y - dodge2_before.y,
+				dodge2_after.z - dodge2_before.z,
+				float(dodge_state2.get("stamina", 0.0))
+			])
+			has_test_input = true
+			test_input = Vector2(0.0, 1.0)
+			_request_dodge()
+			has_test_input = false
+			test_input = Vector2.ZERO
+			await get_tree().create_timer(0.10).timeout
+			var dodge_state3: Dictionary = player_states.get(local_id, {})
+			_blade_log("TEST_BLUE dodge3 stamina=%.2f dodge_timer=%.2f" % [
+				float(dodge_state3.get("stamina", 0.0)),
+				float(dodge_state3.get("dodge_timer", 0.0))
+			])
+		"dodge-orb":
+			await get_tree().create_timer(0.40).timeout
+			has_test_input = true
+			test_input = Vector2(1.0, 0.0)
+			_request_dodge()
+			has_test_input = false
+			test_input = Vector2.ZERO
+			await get_tree().create_timer(0.90).timeout
+			var dodge_state: Dictionary = player_states.get(local_id, {})
+			_blade_log("TEST_BLUE dodge-orb hp=%.0f stamina=%.2f" % [
+				float(dodge_state.get("health", 0.0)),
+				float(dodge_state.get("stamina", 0.0))
+			])
 		_:
 			_blade_log("TEST_BLUE unknown scenario=%s" % scenario)
 	await get_tree().create_timer(0.05).timeout
@@ -3378,7 +3706,13 @@ func _print_blue_test_summary(scenario: String) -> void:
 	var pos := Vector3.ZERO
 	if player_value is Node3D:
 		pos = (player_value as Node3D).position
-	print("TEST_BLUE scenario=%s action=%s stage=%d phase=%s elapsed=%.3f duration=%.3f cooldown=%.2f buffered=%s pos=(%.2f,%.2f,%.2f)" % [
+	var target_state: Dictionary = player_states.get(remote_peer_id, {})
+	var target_health := -1.0
+	var target_crouching := false
+	if not target_state.is_empty():
+		target_health = float(target_state.get("health", -1.0))
+		target_crouching = bool(target_state.get("crouching", false))
+	print("TEST_BLUE scenario=%s action=%s stage=%d phase=%s elapsed=%.3f duration=%.3f cooldown=%.2f buffered=%s pos=(%.2f,%.2f,%.2f) crouch=%s tuck=%s ground=%s stamina=%.2f dodge=%.2f target_hp=%.0f target_crouch=%s" % [
 		scenario,
 		str(attack.get("action", "?")),
 		int(attack.get("stage", 0)) + 1,
@@ -3387,7 +3721,14 @@ func _print_blue_test_summary(scenario: String) -> void:
 		float(attack.get("phase_duration", 0.0)),
 		float(attack.get("cooldown", 0.0)),
 		str(attack.get("input_buffered", false)),
-		pos.x, pos.y, pos.z
+		pos.x, pos.y, pos.z,
+		str(state.get("crouching", false)),
+		str(state.get("tucking", false)),
+		str(state.get("on_ground", false)),
+		float(state.get("stamina", 0.0)),
+		float(state.get("dodge_timer", 0.0)),
+		target_health,
+		str(target_crouching)
 	])
 
 
@@ -3426,7 +3767,7 @@ func _run_red_test(scenario: String) -> void:
 			await get_tree().create_timer(0.10).timeout
 			network.submit_attack()
 			await get_tree().create_timer(0.80).timeout
-		"move-lock":
+		"move-cast":
 			await get_tree().create_timer(0.35).timeout
 			network.submit_attack()
 			var cast_wait := 0.0
@@ -3442,7 +3783,7 @@ func _run_red_test(scenario: String) -> void:
 			var move_before: Vector3 = players[local_id].position
 			await get_tree().create_timer(0.20).timeout
 			var move_after: Vector3 = players[local_id].position
-			print("TEST_RED move-lock movement delta=(%.2f,%.2f,%.2f)" % [
+			print("TEST_RED move-cast movement delta=(%.2f,%.2f,%.2f)" % [
 				move_after.x - move_before.x,
 				move_after.y - move_before.y,
 				move_after.z - move_before.z
@@ -3450,6 +3791,24 @@ func _run_red_test(scenario: String) -> void:
 			has_test_input = false
 			test_input = Vector2.ZERO
 			await get_tree().create_timer(0.60).timeout
+		"dodge":
+			await get_tree().create_timer(0.35).timeout
+			var dodge_before: Vector3 = players[local_id].position
+			network.submit_dodge(Vector2(1.0, 0.0))
+			await get_tree().create_timer(0.25).timeout
+			var dodge_after: Vector3 = players[local_id].position
+			var dodge_state: Dictionary = player_states.get(local_id, {})
+			print("TEST_RED dodge movement delta=(%.2f,%.2f,%.2f) stamina=%.2f" % [
+				dodge_after.x - dodge_before.x,
+				dodge_after.y - dodge_before.y,
+				dodge_after.z - dodge_before.z,
+				float(dodge_state.get("stamina", 0.0))
+			])
+			await get_tree().create_timer(1.00).timeout
+			var dodge_state_regen: Dictionary = player_states.get(local_id, {})
+			print("TEST_RED dodge_regen stamina=%.2f" % [
+				float(dodge_state_regen.get("stamina", 0.0))
+			])
 		"reflect-shot":
 			camera_yaw = PI / 2.0
 			await get_tree().create_timer(0.40).timeout
@@ -3468,12 +3827,16 @@ func _print_red_test_summary(scenario: String) -> void:
 	var pos := Vector3.ZERO
 	if player_value is Node3D:
 		pos = (player_value as Node3D).position
-	print("TEST_RED scenario=%s attack=%s/%s pos=(%.2f,%.2f,%.2f) stun=%.2f knockup=%.2f projectiles=%d" % [
+	print("TEST_RED scenario=%s attack=%s/%s pos=(%.2f,%.2f,%.2f) stun=%.2f knockup=%.2f projectiles=%d stamina=%.2f crouch=%s tuck=%s ground=%s" % [
 		scenario,
 		str(attack.get("action", "?")),
 		str(attack.get("phase", "?")),
 		pos.x, pos.y, pos.z,
 		float(state.get("stun_timer", 0.0)),
 		float(state.get("knockup_timer", 0.0)),
-		remote_projectiles.size()
+		remote_projectiles.size(),
+		float(state.get("stamina", 0.0)),
+		str(state.get("crouching", false)),
+		str(state.get("tucking", false)),
+		str(state.get("on_ground", false))
 	])
