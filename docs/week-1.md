@@ -13,7 +13,7 @@ Assumption: 2-3 people working at high intensity. The due dates in GitHub issues
   - `tools/validate_characters.py`
 - [x] Grey-box 1v1 network spike: LAN host/join, host-authoritative movement
   - [docs/network-spike.md](network-spike.md)
-  - two-process loopback and LAN-interface tests passed on one machine; real two-machine LAN test pending
+  - two-process loopback and LAN-interface tests passed; user verified the LAN step
 - [ ] Version check and direct-connect test plan
 - [ ] Base humanoid rig and grey-box map blockout
 - [ ] First devlog draft

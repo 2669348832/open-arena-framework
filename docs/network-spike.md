@@ -1,6 +1,6 @@
 # Network spike: LAN 1v1
 
-Status: implemented and smoke-tested with two processes on one machine, using both loopback and the LAN interface IP. A real two-machine LAN test is still pending.
+Status: accepted. User verified the LAN connection step on 2026-12-15. Protocol version is now 2 for the combat spike; the network layer also carries attack and rematch requests. See [combat-spike.md](combat-spike.md).
 
 ## What works
 
@@ -16,12 +16,13 @@ Status: implemented and smoke-tested with two processes on one machine, using bo
 ## Not in this spike
 
 - No prediction or rollback.
-- No hit detection, attacks, health, rounds, or combat.
 - No physics collision with arena obstacles.
 - No matchmaking, lobby list, relay, or NAT traversal.
 - No accounts or authentication.
 - No dedicated server.
 - No handshake timeout.
+
+Attack, hit, health, rounds, and rematch are covered in [combat-spike.md](combat-spike.md).
 
 ## Manual test: one machine
 
@@ -47,8 +48,8 @@ Move with `WASD` in each window. The host owns movement; the client's character 
 
 ## Version check
 
-- Protocol version: `1`
-- Game version: read from `application/config/version` in `project.godot` (`0.1.0` for this spike)
+- Protocol version: `2`
+- Game version: read from `application/config/version` in `project.godot` (`0.2.0` for the combat spike)
 
 On mismatch, the host sends a rejection reason and does not spawn the client. A mismatch can be tested with:
 
@@ -87,4 +88,4 @@ Client: STATE role=client local=<id> players=1(9.00,0.00), <id>(2.00,9.00)
 
 ## Next step
 
-Verify the same flow between two physical machines over LAN, then add the Week 2 combat loop (attack, hit, health, rounds).
+The Week 2 combat loop is now implemented in [combat-spike.md](combat-spike.md). The remaining acceptance step is a two-machine LAN combat test.

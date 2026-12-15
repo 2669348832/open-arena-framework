@@ -8,11 +8,11 @@ Networking for the 1v1 spike.
 
 - ENet host/join over direct IP + UDP port;
 - protocol and game version handshake;
-- client input messages to the host;
-- host snapshot broadcasts;
+- client input, attack, and rematch requests;
+- host snapshot broadcasts (position, facing, health, score, round state);
 - peer connect/disconnect events and rejection messages.
 
-The host is authoritative. The current spike does not include prediction, relay/NAT traversal, matchmaking, accounts, or a dedicated server.
+The host is authoritative. Current protocol version is 2 (`game_version` comes from `project.godot`). The current spike does not include prediction, relay/NAT traversal, matchmaking, accounts, or a dedicated server.
 
 See [docs/network-spike.md](../docs/network-spike.md) for manual and automated test instructions.
 

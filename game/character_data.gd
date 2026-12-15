@@ -1,0 +1,48 @@
+class_name CharacterData
+extends RefCounted
+
+## Lightweight loader for CharacterData v0.1 packages.
+##
+## The Python validator in tools/validate_characters.py is the schema authority.
+## This loader intentionally reads only the fields the grey-box combat spike needs.
+
+const CHARACTER_DIR := "res://content/characters"
+
+
+static func load_character(character_id: String) -> Dictionary:
+	var path := "%s/%s/character.json" % [CHARACTER_DIR, character_id]
+	if not FileAccess.file_exists(path):
+		push_error("Character package not found: %s" % path)
+		return {}
+	var text := FileAccess.get_file_as_string(path)
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_error("Character package is not valid JSON: %s" % path)
+		return {}
+	return parsed as Dictionary
+
+
+static func get_max_health(character: Dictionary) -> float:
+	var stats: Dictionary = character.get("stats", {})
+	return float(stats.get("max_health", 100.0))
+
+
+static func get_basic_attack(character: Dictionary) -> Dictionary:
+	var skills: Array = character.get("skills", [])
+	var modules: Dictionary = character.get("modules", {})
+	for skill_value in skills:
+		if typeof(skill_value) != TYPE_DICTIONARY:
+			continue
+		var skill: Dictionary = skill_value
+		if int(skill.get("slot", 0)) != 1:
+			continue
+		var module_id := str(skill.get("module", ""))
+		for category in ["attack", "defense", "passive"]:
+			var module_list: Array = modules.get(category, [])
+			for module_value in module_list:
+				if typeof(module_value) != TYPE_DICTIONARY:
+					continue
+				var module: Dictionary = module_value
+				if str(module.get("id", "")) == module_id:
+					return {"skill": skill, "module": module}
+	return {}

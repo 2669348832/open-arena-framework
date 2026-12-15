@@ -2,7 +2,7 @@
 
 An open-source, data-driven 3D arena framework built with Godot 4. The long-term goal is a community-driven platform where characters, maps, and leagues live in the community, while official infrastructure stays small and transparent.
 
-> **Status: network spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 network spike with two capsule placeholders. There is no combat or art build yet.
+> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, basic attacks, health, rounds, and rematch. There is no final art or character editor yet.
 
 ## Why this project
 
@@ -32,11 +32,13 @@ python tools/validate_characters.py
 
 Both placeholder characters are data-only; their model, animation, VFX, and SFX fields are still `null`.
 
-## Network spike
+## Combat and network spike
 
-The current build includes a LAN 1v1 spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement, and two capsule placeholders. There is no prediction, relay, combat, or art yet.
+The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, two capsule characters, health, first-to-two rounds, and rematch.
 
-See [docs/network-spike.md](docs/network-spike.md) for manual test steps and known limitations.
+The two placeholder characters come from CharacterData packages (`placeholder_striker` and `placeholder_warden`). Only each character's slot-1 basic attack is wired in so far.
+
+See [docs/combat-spike.md](docs/combat-spike.md) and [docs/network-spike.md](docs/network-spike.md) for controls, tests, and limitations.
 
 ## Open source
 
@@ -58,7 +60,7 @@ game/       Godot project shell: boot scene (combat/UI planned)
 docs/       architecture, roadmap, schema, decisions
 ```
 
-The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 network spike. There is no attack, health, round, or art code yet. The next code milestone is the Week 2 combat loop.
+The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 grey-box combat spike. The next code pass is hit feedback and the remaining skills, after the two-machine combat test is confirmed.
 
 ## Contributing
 

@@ -1,11 +1,12 @@
 # game/
 
-The Godot project shell and 1v1 network spike.
+The Godot project shell and grey-box 1v1 combat spike.
 
 - [main.tscn](main.tscn) is the boot scene.
-- [main.gd](main.gd) builds the grey-box arena, host/join UI, and two capsule players.
+- [main.gd](main.gd) builds the arena, host/join UI, HUD, and two capsule players.
+- [character_data.gd](character_data.gd) loads CharacterData v0.1 packages for the host (Striker) and client (Warden).
 - The `Network` child uses [network_session.gd](../net/network_session.gd).
-- There is no attack, health, round, character art, or VFX yet.
+- Still missing: final character models, animations, VFX, SFX, guard, and slots 2-3 skills.
 
 Run from this directory:
 
@@ -13,6 +14,10 @@ Run from this directory:
 godot --path .
 ```
 
-Use **Host** or **Join** in the on-screen panel, then move with `WASD`.
+Controls:
 
-See [docs/network-spike.md](../docs/network-spike.md) for test instructions and limitations.
+- `WASD` — move
+- `SPACE` — basic attack
+- `R` — rematch after a match ends
+
+The host is authoritative for movement, attacks, hit detection, health, and rounds. See [docs/combat-spike.md](../docs/combat-spike.md) for test instructions and limitations.
