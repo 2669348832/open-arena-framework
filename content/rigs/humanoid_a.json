@@ -2,7 +2,7 @@
   "schema_version": "0.1.0",
   "id": "humanoid_a",
   "display_name": "Humanoid A (shared 50-bone rig)",
-  "description": "Shared humanoid rig descriptor for the first vertical slice: 20 body bones plus 30 finger bones (Thumb, Index, Middle, Ring, Pinky x 3 segments x L/R). Formal candidate models use this skeleton without dedicated weapon sockets; in-game character visuals are still placeholders pending integration.",
+  "description": "Shared humanoid rig descriptor for the first vertical slice: 20 body bones plus 30 finger bones (Thumb, Index, Middle, Ring, Pinky x 3 segments x L/R). Formal v2 character asset packages use this skeleton without dedicated weapon sockets; in-game character visuals are still placeholders pending integration.",
   "version": "0.2.0",
   "status": "shared",
   "model": null,
