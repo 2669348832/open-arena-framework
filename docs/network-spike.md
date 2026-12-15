@@ -1,6 +1,6 @@
 # Network spike: LAN 1v1
 
-Status: accepted. User verified the LAN connection step on 2026-12-15. The network layer carries camera yaw, crouch state, jump requests, attack requests, blade attack phase state, and rematch requests. See [combat-spike.md](combat-spike.md).
+Status: accepted. User verified the LAN connection step on 2026-12-15. The network layer carries camera yaw, crouch state, jump requests, attack requests, attack phase state, projectiles, status timers, and rematch requests. See [combat-spike.md](combat-spike.md).
 
 ## What works
 
@@ -9,8 +9,8 @@ Status: accepted. User verified the LAN connection step on 2026-12-15. The netwo
 - Protocol version and game version handshake.
 - Host-authoritative movement: the host simulates both players; the client sends input.
 - 20 Hz snapshots from host to client, with client-side interpolation.
-- A blue host capsule with a procedural sword and a red client placeholder capsule.
-- Snapshots include per-player blade animation state (`attack_anim`: action, stage, phase, elapsed, duration), in addition to the old `attacking` flag.
+- A blue host capsule with a procedural sword and a red mage capsule with a procedural staff and orb.
+- Snapshots include per-player attack animation state (`attack_anim`: action, stage, phase, elapsed, duration), stun/knock-up timers, health, score, and stance. The active projectile list (id, owner, position, velocity, radius) is also in the snapshot; clients extrapolate visuals between 20 Hz updates.
 - Clear rejection on version mismatch.
 - Leave / disconnect cleanup.
 
@@ -49,8 +49,8 @@ Move with `WASD` in each window. The host owns movement; the client's character 
 
 ## Version check
 
-- Protocol version: `6`
-- Game version: read from `application/config/version` in `project.godot` (`0.6.0` for the blue sword revision)
+- Protocol version: `7`
+- Game version: read from `application/config/version` in `project.godot` (`0.7.0` for the red mage and status-effect revision)
 
 On mismatch, the host sends a rejection reason and does not spawn the client. A mismatch can be tested with:
 
@@ -71,9 +71,9 @@ godot --path . -- --join=127.0.0.1 --port=7777 --test-protocol=2 --net-log
 | `--test-version=<s>` | Override the advertised game version for mismatch tests |
 | `--net-log` | Print network events and periodic positions |
 
-Combat and sword test flags (`--auto-duel`, `--auto-rematch`, `--test-blue=<scenario>`, stance tests) are listed in [combat-spike.md](combat-spike.md).
+Combat test flags (`--auto-duel`, `--auto-rematch`, `--test-blue=<scenario>`, `--test-red=<scenario>`, stance tests) are listed in [combat-spike.md](combat-spike.md).
 
-## Smoke-test evidence (2026-12-15)
+## Initial connection smoke-test evidence (earlier build; current protocol is `7`)
 
 Two headless processes, host on port 7777, client joining over loopback:
 
@@ -91,4 +91,4 @@ Client: STATE role=client local=<id> players=1(9.00,0.00), <id>(2.00,9.00)
 
 ## Next step
 
-The Week 2 combat loop is implemented in [combat-spike.md](combat-spike.md), and blue's sword state now replicates. The remaining acceptance step is a two-machine LAN combat test with protocol `6`, plus the final red character definition.
+The Week 2 combat loop is implemented in [combat-spike.md](combat-spike.md), and both characters' attack state, projectiles, and status effects replicate. The remaining acceptance step is a two-machine LAN combat test with protocol `7`.

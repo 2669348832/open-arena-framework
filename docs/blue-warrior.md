@@ -1,6 +1,6 @@
 # Blue Warrior sword prototype
 
-Status: implemented on 2026-12-15 in game version `0.6.0` (protocol `6`). The host plays the blue `blue_warrior` package. The client still uses the red `placeholder_warden` package; the final red character is not defined yet.
+Status: implemented on 2026-12-15 in game version `0.7.0` (protocol `7`). The host plays the blue `blue_warrior` package; the client plays the red [Red Mage](red-mage.md) package.
 
 ## Moveset
 
@@ -21,6 +21,8 @@ The table shows elevations in degrees with the azimuth in parentheses where it c
 
 Ground 1 blends from the idle pose into its start pose during startup. Ground 2 and Ground 3 snap ("teleport") to their start pose. The sheathe animation takes `0.15` s and blends back to the right-hand idle pose.
 
+Ground 3 applies a 0.5 s knock-up status on hit. The air spin reflects projectiles it touches, including the Red Mage's orb. Both are described below.
+
 ### Combo and air rules
 
 - Grounded LMB starts Ground 1. LMB during startup or active buffers the next stage; that stage starts immediately when the current active window ends.
@@ -34,6 +36,13 @@ Ground 1 blends from the idle pose into its start pose during startup. Ground 2 
 
 Each stage/action can hit once per opponent. Hit detection is still the host-authoritative flat range + facing-arc check; it does not trace the sword mesh vertically. Hit arc, range, damage, and timings above are provisional balance values.
 
+### Status and projectile reflection
+
+- A successful Ground 3 hit applies the stage's `on_hit` entry: `knockup` for 0.5 s. The target's current attack or dash is cancelled and its weapon returns to idle. Its stance is forced to standing and it cannot jump, toggle stance, attack, cast, dash, spin, move, or turn until the state ends; its inputs are discarded. The launch is an airborne arc lasting 0.5 s, and it lands standing. A repeated knock-up restarts the arc from the target's current height.
+- During the air spin's active phase, any projectile whose owner is not Blue Warrior and whose center is within `aerial.reflect_radius` plus the projectile radius of Blue Warrior's standing midpoint is reflected. All such projectiles are reflected in that frame. Velocity is reversed exactly, ownership switches to Blue Warrior, and projectile age is reset. The reflected projectile keeps its damage and on-hit effect, so a reflected mage orb can stun the mage.
+- Reflection is a capture radius around the spinning character rather than a ray trace of the blade mesh. The launch direction is reversed 180° ("back where it came from").
+- A character can still be damaged while stunned or knocked up. The stun and knock-up timers coexist, and the target stays locked until both end.
+
 ## Data
 
 The package is [content/characters/blue_warrior/character.json](../content/characters/blue_warrior/character.json). Slot 1 points at module `warrior_sword` with `"kind": "blade_combo"`.
@@ -45,8 +54,8 @@ The combat code reads these free-form `params` keys:
   - `idle.azimuth_degrees`, `idle.elevation_degrees`: resting pose at the right side.
 - `combo_window`: seconds the end pose is held while waiting for input (the user-facing 0.5 s window).
 - `sheathe_duration`: seconds used to return from the end pose to idle.
-- `stages`: array of ground stages. Each stage has `startup`, `active`, `damage`, `range`, `hit_arc_degrees`, `start`, and `end`.
-- `aerial`: air-spin parameters (`startup`, `active`, `recovery`, `damage`, `range`, `hit_arc_degrees`, `start`, `spin_degrees`).
+- `stages`: array of ground stages. Each stage has `startup`, `active`, `damage`, `range`, `hit_arc_degrees`, `start`, and `end`. An optional `on_hit: {status, duration}` applies a status to a living target (Ground 3 uses `knockup`, `0.5`).
+- `aerial`: air-spin parameters (`startup`, `active`, `recovery`, `damage`, `range`, `hit_arc_degrees`, `start`, `spin_degrees`, and `reflect_radius`).
 
 `start` and `end` objects contain `azimuth_degrees` and `elevation_degrees`. Another character using the same `blade_combo` kind can be added with different numbers or a different box sword without changing game code.
 
@@ -60,7 +69,7 @@ The validator checks the package envelope, not the free-form blade parameters.
 
 ## Network behavior
 
-Snapshots include an `attack_anim` object for each player: `mode`, `action`, `stage`, `phase`, `elapsed`, and `duration`. The client plays the blade animation locally from that state and the same character data, so the phase changes are not tied to the 20 Hz packet rate for smoothness. This is why protocol `6` is required.
+Snapshots include an `attack_anim` object for each player: `action`, `stage`, `phase`, `elapsed`, and `duration`. The client knows the module kind from its local character data and plays the blade animation locally from that state, so phase changes are not tied to the 20 Hz packet rate for smoothness. Snapshots also carry per-player `stun_timer` / `knockup_timer` values and the active projectile list. This is why protocol `7` is required.
 
 ## Test scenarios
 
@@ -81,6 +90,8 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=3.5
 | `--test-blue=air-block` | Jump and click without tucking; no attack may start. |
 | `--test-blue=air-spin` | Jump, tuck, click; one air spin. |
 | `--test-blue=jump-cancel` | Jump during a held ground combo; the action is cancelled. |
+| `--test-blue=knockup` | Blue moves into range, lands the three-hit combo on the mage, and injects remote attack/jump/stance inputs during the knock-up to show they are ignored. |
+| `--test-blue=reflect` | Blue jumps, tucks, and spins while a paired client fires an orb. Run the client with `--test-red=reflect-shot`. |
 
 `--auto-duel` also drives the blue combo through actual hits, rounds, and rematch. The earlier stance tests (`--test-jump`, `--test-tuck`, `--test-tuck-cancel`, `--test-crouch`) remain valid.
 
@@ -88,6 +99,6 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=3.5
 
 - Capsule body, floating box sword, no arm/hand/body animation, no sword trail or VFX, no SFX.
 - Only slot 1 is wired. The guard module in the package is data only.
-- Red is still the old placeholder capsule. It has no final weapon or moveset.
-- No vertical sword-trace hit detection and no per-stage crowd-control effects.
-- Two-machine LAN testing with protocol `6` is still pending.
+- No vertical sword-trace hit detection. Statuses have no dedicated HUD label or VFX yet; the visible effect is the target's motion/inaction.
+- Knock-up and stun are full control locks (including movement and facing), matching "stop the current action and disable all modules".
+- Two-machine LAN testing with protocol `7` is still pending.

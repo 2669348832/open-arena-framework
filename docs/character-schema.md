@@ -13,7 +13,7 @@ content/
   characters/
     blue_warrior/
       character.json
-    placeholder_warden/
+    red_mage/
       character.json
 ```
 
@@ -75,8 +75,9 @@ The v0.1 validator accepts free-form `params`; the Godot combat spike currently 
 
 - `melee_sweep`: one startup/active/recovery swing using `damage`, `range`, `arc_degrees`, and the three timing fields.
 - `blade_combo`: a three-stage ground sword combo plus an optional airborne spin. The full parameter shape and current blue reference values are in [blue-warrior.md](blue-warrior.md).
+- `staff_cast`: a staff raise, a projectiles launch, and an optional jump-key follow-up dash. The current Red Mage parameter shape is in [red-mage.md](red-mage.md).
 
-Other kinds can be stored and validated as data but are not executed yet. A new `blade_combo` character can be added without game-code changes if it only needs a differently shaped box sword and different stage/angle/timing values.
+The blade and staff modules also read an optional `on_hit: {"status": ..., "duration": ...}` object on a stage or projectile. Implemented status names are `stun` and `knockup`. Other kinds can be stored and validated as data but are not executed yet. A new character using one of these implemented kinds can be added without game-code changes if its behavior fits the existing generic parameters and primitive box weapon.
 
 ## Skills
 

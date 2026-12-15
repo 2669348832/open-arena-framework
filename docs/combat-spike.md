@@ -1,24 +1,24 @@
 # Grey-box combat spike
 
-Status: implemented with third-person camera, jump, toggle tuck/crouch, and Blue Warrior's data-driven sword combo plus aerial spin. Loopback tests pass for the current build. A two-machine LAN combat test with protocol `6` is still needed.
+Status: implemented with third-person camera, jump, toggle tuck/crouch, Blue Warrior's sword combo/air spin, and Red Mage's staff cast/orb/backstep. Status effects (stun, knock-up) and projectile reflection are in. Loopback tests pass for the current build. A two-machine LAN combat test with protocol `7` is still needed.
 
 ## What works
 
 - Two character packages are loaded through [game/character_data.gd](../game/character_data.gd):
   - Host: `blue_warrior` (blue sword fighter; HP 100, move speed 5.5).
-  - Client: `placeholder_warden` (red placeholder; HP 130, move speed 4.5).
-- Slot-1 attacks come from the character data:
+  - Client: `red_mage` (red staff mage; HP 130, move speed 4.5; stats inherited from the former red placeholder and still provisional).
+- Slot-1 attacks come from character data:
   - Blue: `warrior_sword`, kind `blade_combo` (three ground stages plus an air spin; strike damage 10 / 10 / 16, spin 14; timings in [blue-warrior.md](blue-warrior.md)).
-  - Red placeholder: `heavy_sweep` (melee sweep, 18 damage, 2.4 range, 110° arc).
-- Host-authoritative attack timing. Blue still uses per-phase timing, but its phases are startup → active → hold/sheathe/recovery.
-- Hit detection checks range and facing arc on the host. Blue uses per-stage `damage`, `range`, and `hit_arc_degrees`; the spin uses a 360° arc.
+  - Red: `mage_staff`, kind `staff_cast` (a cast that fires an orb, plus a jump-key backward dash follow-up; details in [red-mage.md](red-mage.md)).
+- Host-authoritative attack timing. Blue uses phase timing with startup → active → hold/sheathe/recovery; the mage uses cast startup → active → hold/lower, plus a dash phase.
+- Hit detection checks range and facing arc on the host for melee; projectiles use sphere-versus-capsule checks. Blue uses per-stage `damage`, `range`, and `hit_arc_degrees`; the spin uses a 360° arc.
 - Health bars, scores, round number, and round result are in the HUD.
 - First to two rounds wins. Health and positions reset between rounds.
 - `R` requests a rematch after match end; the host performs the reset.
-- Client movement and facing are interpolated from host snapshots. Blade phase state also rides in snapshots, and the client animates the sword locally between snapshots.
+- Client movement and facing are interpolated from host snapshots. Attack phase state, status timers, and projectiles also ride in snapshots; clients animate weapons locally and extrapolate projectile visuals between 20 Hz updates.
 - Third-person camera follows the controlled character. Mouse movement rotates yaw/pitch; character facing and attack direction follow camera yaw.
 - `WASD` is camera-relative.
-- `LMB` attacks. `SPACE` jumps (half standing height, 0.90 for a 1.8 m character).
+- `LMB` attacks. `SPACE` normally jumps (half standing height, 0.90 for a 1.8 m character). For the mage, `SPACE` during the post-cast window triggers the backstep instead.
 - `SHIFT` is a toggle, not a hold:
   - Grounded: toggles crouch. Upper bound drops by half (0.90); movement speed becomes 2/3.
   - Airborne: toggles leg tuck. Lower bound rises by one-third (0.60); the upper bound stays at 1.80. Press again in the air to cancel.
@@ -35,22 +35,34 @@ Status: implemented with third-person camera, jump, toggle tuck/crouch, and Blue
   2. snap to upper-right, then to lower-left, 120°;
   3. snap to a low forward position (30° below horizontal), then sweep up 100°.
 - Ground stages 1 and 2 end at their final pose and wait 0.5 s. LMB in that window (or buffered during startup/active) chains the next stage; otherwise the sword holds its end pose for up to 0.5 s and sheathes over 0.15 s. Stage 3 sheathes immediately after its active window.
-- Normal ground attacks cannot start while airborne. A click while airborne and tucked starts the 360° air spin.
-- Jumping cancels a ground combo. Crouched attacks remain enabled; the swing plane stays at the standing midpoint so the sword does not clip through the ground.
+- Stage 3 applies a 0.5 s **knock-up** status on hit: the target's current action is cancelled, its stance is forced to standing, all modules and control (movement, facing, jump, stance, attack) are disabled, and it is launched airborne for 0.5 s. It lands standing. Re-hitting refreshes the arc.
+- Normal attacks cannot start while airborne. A click while airborne and tucked starts the 360° air spin instead. Jumping cancels a ground combo.
+- The air spin's active phase reflects any projectile it touches whose owner is not Blue Warrior. Velocity is reversed exactly, ownership switches to Blue Warrior, and its age is reset. This includes the Red Mage's orb; a reflected orb can stun the mage. The detection is a capture sphere around the spinning character (`reflect_radius` plus the projectile radius), not a blade ray trace.
 - Practice swings are allowed while hosting alone; hit checks simply have no target. Attacks remain disabled after a round or match ends.
-- The melee hit arc is a flat facing sector; the sword's exact vertical angle is visual only.
-- Full data shape, tuning values, and the test scenarios are in [blue-warrior.md](blue-warrior.md).
+- Crouched attacks remain enabled; the swing plane stays at the standing midpoint so the sword does not clip through the ground. The melee hit arc is a flat facing sector; the sword's exact vertical angle is visual only.
+- Full data shape, tuning values, and test scenarios are in [blue-warrior.md](blue-warrior.md).
+
+### Red Mage specifics
+
+- The 1.0 m staff box is vertical at the right side, with its bottom resting on the ground while idle.
+- Ground LMB starts a cast: the staff rises 0.3 m during startup; when active begins, an orb launches from the raised staff's midpoint toward the facing direction. The staff stays raised through the follow-up window.
+- After active, there is a 0.5 s follow-up window. Pressing jump in that window performs a 1.0 m backward dash over 0.15 s (clamped by arena bounds). Jump pressed during startup/active is buffered and starts the dash when active ends.
+- If no jump is taken, the staff lowers over 0.15 s and the cast ends. A jump after the window (or during lowering) is a normal jump. LMB is ignored until the sequence returns to idle.
+- Casting is blocked while airborne. Crouched casting is allowed. The dash clears crouch/tuck and locks movement/facing and jump/stance input for its duration.
+- On hit, the orb deals damage and applies a 0.5 s **stun** status: the target's current action is cancelled, its stance is forced to standing, and all modules/control (movement, facing, jump, stance, attack) are disabled for the duration. It does not force an airborne target to the ground. A new stun refreshes the timer.
+- Stun and knock-up timers can coexist; a target stays locked until both end.
+- Details and data are in [red-mage.md](red-mage.md).
 
 ## Not in this spike
 
-- Final red character weapon/moveset; it is still the old placeholder capsule.
+- Dedicated HUD labels or VFX for stun/knock-up (the visible effect is the target's posture, airborne arc, and inaction).
 - Guard / defense modules.
-- Skill slots 2 and 3.
-- Passive effects.
-- Knockback, stun, hitstop, camera shake, hit VFX/SFX, or hit reactions.
-- Sword trails, weapon VFX, SFX, or body/arm animation.
+- Skill slots 2 and 3 and passive effects.
+- Hitstop, camera shake, hit VFX/SFX, or general hit reactions.
+- Weapon trails, weapon VFX, SFX, or body/arm animation.
 - Client prediction or rollback.
 - Camera collision/occlusion or wall clipping prevention.
+- Projectile-vs-projectile collision, terrain/wall collision, or projectile gravity.
 - Arena obstacle collision; jump is vertical physics only.
 - Crouch-specific hurtboxes.
 - Final character models, arena art, or music.
@@ -59,15 +71,15 @@ Status: implemented with third-person camera, jump, toggle tuck/crouch, and Blue
 
 - `WASD` — move relative to the camera
 - Mouse — rotate the third-person camera
-- Left mouse button — attack (blue: ground combo; while tucked in the air: spin)
-- `SPACE` — jump (half standing height)
+- Left mouse button — attack (blue: ground combo; while tucked in the air: spin; red: raise staff / fire orb)
+- `SPACE` — jump; for the mage, during the post-cast window it performs the backward dash instead
 - `SHIFT` — toggle crouch on the ground; toggle leg tuck while airborne
 - `R` — rematch after a match ends
 - `ESC` — release / recapture the mouse (LMB only attacks while captured)
 
 ## Manual test
 
-Use two clients/instances; the host is Blue Warrior and the joining client is the red placeholder.
+Use two game instances; the host is Blue Warrior and the joining client is Red Mage.
 
 ```text
 # Host
@@ -77,7 +89,7 @@ godot --path . -- --host --port=7780
 godot --path . -- --join=127.0.0.1 --port=7780
 ```
 
-Both sides use `WASD`; LMB attacks. As the blue host, click once to start stage 1, click again during the swing or the hold window to chain, and let the hold expire after the first or second stage to see the sword sheathe. Jump, press `SHIFT` while airborne to tuck, then LMB to see the aerial spin. Red is the old placeholder and only has its existing single heavy attack.
+Both sides use `WASD`; LMB attacks. As the blue host, click once to start stage 1, click again during the swing or the hold window to chain, and let the hold expire after the first or second stage to see the sword sheathe. Jump, press `SHIFT` while airborne to tuck, then LMB to see the aerial spin. The third stage knocks the mage up; an active air spin can reflect an incoming orb. As the red client, click LMB to cast and aim the orb by facing the host with the mouse; press `SPACE` during the 0.5 s follow-up window to dash backward, and let the window expire to see the staff lower.
 
 ## Automated duel test
 
@@ -85,17 +97,17 @@ Both processes run toward each other and attack automatically:
 
 ```text
 # Host
-godot --headless --path . -- --host --port=7780 --auto-duel --auto-quit=20 --net-log
+godot --headless --path . -- --host --port=7780 --auto-duel --auto-quit=40 --net-log
 
 # Client
-godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-duel --auto-rematch --auto-quit=19 --net-log
+godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-duel --auto-rematch --auto-quit=39 --net-log
 ```
 
-`--auto-rematch` makes the client request a rematch after the match ends. The host should reset round 1 and score 0-0.
+`--auto-rematch` makes the client request a rematch after the match ends. The host should reset round 1 and score 0-0. A full two-round match with the current mage takes roughly 20+ seconds; use enough timeout for both rounds.
 
 ## Blue sword scenarios
 
-Host-only test flags; a client must join before the scenario starts. `--net-log` prints timestamped `BLADE` and `MATCH` lines.
+Host-only test flags; a client must join before the scenario starts. `--net-log` prints timestamped `BLADE`, `STAFF`, `PROJECTILE`, and `MATCH` lines.
 
 ```text
 # Host
@@ -112,26 +124,50 @@ godot --headless --path . -- --join=127.0.0.1 --port=7780 --auto-quit=3.5
 | `--test-blue=air-block` | Airborne click without tuck is rejected |
 | `--test-blue=air-spin` | Jump + tuck + click starts the 360° spin |
 | `--test-blue=jump-cancel` | Jumping during the hold cancels the ground combo |
+| `--test-blue=knockup` | Blue moves into range, lands the combo, and injects remote attack/jump/stance inputs during the knock-up (ignored) |
+| `--test-blue=reflect` | Blue spins while a paired client fires an orb; pair with client `--test-red=reflect-shot` |
 
-Existing stance flags remain available: `--test-crouch`, `--test-jump`, `--test-tuck`, `--test-tuck-cancel`, plus `--test-input=<x>,<z>`, `--test-protocol=<n>`, and `--test-version=<s>`. `--net-log` prints network, hit, stance, and blade logs.
+## Red mage scenarios
 
-## Smoke-test evidence (2026-12-15, protocol 6 / game 0.6.0)
+Client-only test flags. Host can be passive or running a paired test.
+
+```text
+# Host
+godot --headless --path . -- --host --port=7780 --net-log --auto-quit=4
+
+# Client
+godot --headless --path . -- --join=127.0.0.1 --port=7780 --test-red=orb --net-log --auto-quit=3.5
+```
+
+| Flag | Checks |
+|---|---|
+| `--test-red=orb` | Aim at the host, fire one orb, hit and stun the host |
+| `--test-red=dash` | Jump during the 0.5 s window; 1 m backward dash |
+| `--test-red=dash-buffer` | Jump during startup; dash starts at active end |
+| `--test-red=late-jump` | Jump after the window; normal jump instead of a dash |
+| `--test-red=air-cast` | Jump and try to cast in the air; cast rejected |
+| `--test-red=reflect-shot` | Fire one orb for host `--test-blue=reflect` |
+
+Existing stance flags remain available: `--test-crouch`, `--test-jump`, `--test-tuck`, `--test-tuck-cancel`, plus `--test-input=<x>,<z>`, `--test-protocol=<n>`, and `--test-version=<s>`. `--net-log` prints network, hit, stance, status, projectile, and weapon logs.
+
+## Smoke-test evidence (2026-12-15, protocol 7 / game 0.7.0)
 
 Two headless processes over loopback unless noted:
 
-- `tools/validate_characters.py`: both packages pass (`blue_warrior` budget 80/100, `placeholder_warden` 75/100).
-- `--test-blue=combo`: host logs ground stages 1 → 2 → 3 and sheathe; client logs remote blade startup/active for all three stages.
-- `--test-blue=timeout`: host logs hold `0.50 s`, then hold expiry 0.524 s later and `sheathe_done`.
-- `--test-blue=air-block`: host logs the airborne normal-attack rejection and ends idle.
-- `--test-blue=air-spin`: host logs jump, tuck, aerial startup, active, recovery, idle; client logs all aerial phases.
-- `--test-blue=jump-cancel`: host logs the hold, then `MATCH cancel attack ... reason=jump`; ends idle.
-- Single host without a client: auto-duel trigger still runs the complete ground combo animation and sheathe (practice swing).
-- `--auto-duel` with a client: blue lands 10 / 10 / 16 stage hits; a full match ends and the client's rematch resets to round 1, score 0-0. The red placeholder won the automated match; this is not a balance claim.
-- Tuck regression: jump height 0.90, air tuck bounds `0.60..1.80`, landing bounds `0.00..0.90` with crouch true.
+- `tools/validate_characters.py`: both packages pass (`blue_warrior` budget 80/100, `red_mage` 80/100).
 - `--headless --editor --quit` loads the project without script errors.
+- Blue scenarios pass: combo, 0.5 s timeout/sheathe, airborne normal-attack block, tuck spin, jump-cancel. The client logs all blade phase changes.
+- `--test-blue=knockup`: the three stages land; stage 3 logs `knockup` 0.5 s. The client state shows the mage at `y = 0.61`, grounded false, standing bounds. While remote attack/jump/stance inputs were injected during the lock, no attack, jump, or stance log appeared; the lock ended and the target landed standing.
+- `--test-blue=reflect` + `--test-red=reflect-shot`: the orb spawns from the staff, is reflected by the active spin, reverses ownership, hits the mage for 12, and stuns the mage for 0.5 s. The client receives the projectile and status snapshots.
+- `--test-red=orb` with a passive host: orb spawns at height 0.80, hits, applies 12 damage and a 0.5 s stun.
+- `--test-red=dash` and `--test-red=dash-buffer`: the mage ends 1.00 m behind its starting point; client summary shows `pos=(2.00, 0.00, 1.00)` for the initial-facing test. The staff cast phases and dash replicate to the client.
+- `--test-red=late-jump`: after the follow-up window, Space produces a normal jump rather than a dash.
+- `--test-red=air-cast`: the airborne cast request is rejected.
+- `--auto-duel` with a client: a complete match ends 0-2, the client auto-rematch resets round 1/score 0-0, and then play continues. Snapshot payload compaction removed the previous ENet MTU warning; stderr was empty. The client won the automated match; this is not a final balance claim.
+- Stance regression: jump height 0.90, air tuck bounds `0.60..1.80`, landing bounds `0.00..0.90` with crouch true.
 
-Earlier tests of crouch bounds/speed, protocol rejection, and plain stance toggles remain in the project history. No two-machine LAN combat test has been recorded yet for either protocol 5 or protocol 6.
+Earlier tests of crouch bounds/speed, protocol rejection, and plain stance toggles remain in the project history. No two-machine LAN combat test has been recorded yet for protocols 5, 6, or 7.
 
 ## Next step
 
-Get the final red character definition, run the two-machine LAN test with protocol `6`, then add hit feedback and the remaining skill slots.
+Run the two-machine LAN test with protocol `7`, then add hit feedback, status presentation (HUD/VFX), and the remaining skill slots.

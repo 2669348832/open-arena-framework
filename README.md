@@ -2,7 +2,7 @@
 
 An open-source, data-driven 3D arena framework built with Godot 4. The long-term goal is a community-driven platform where characters, maps, and leagues live in the community, while official infrastructure stays small and transparent.
 
-> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, a procedural sword for the blue host, third-person mouse camera, basic attacks, jump, toggle leg-tuck/crouch, health, rounds, and rematch. There is no final art or character editor yet.
+> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, a procedural sword for the blue host and a staff/orb kit for the red mage, third-person mouse camera, basic attacks, status effects, jump, toggle leg-tuck/crouch, health, rounds, and rematch. There is no final art or character editor yet.
 >
 > Current controls, test commands, known limitations, and next steps are recorded in [PROJECT_STATE.md](PROJECT_STATE.md).
 
@@ -29,7 +29,7 @@ Characters are data packages, not character-specific code. Schema v0.1 is docume
 Two packages currently live under `content/characters/`, both using the shared humanoid rig in [content/rigs/humanoid_a.json](content/rigs/humanoid_a.json):
 
 - `blue_warrior`: the host's blue sword fighter. Its slot-1 module is a data-driven `blade_combo` with a three-hit ground combo and an airborne spin.
-- `placeholder_warden`: the red client placeholder, still awaiting its final moveset.
+- `red_mage`: the red client staff mage. Its slot-1 module is a data-driven `staff_cast` that fires a stunning orb and can follow up with a backward dash.
 
 Validate them with:
 
@@ -37,15 +37,15 @@ Validate them with:
 python tools/validate_characters.py
 ```
 
-Neither package has final model, animation, VFX, or SFX assets yet. Blue Warrior's sword mesh and swing motion are generated from primitive data; the moveset data is documented in [docs/blue-warrior.md](docs/blue-warrior.md).
+Neither package has final model, animation, VFX, or SFX assets yet. Blue Warrior's sword swing and the mage's staff, orb, and dash are generated from primitive data. Moveset data is documented in [docs/blue-warrior.md](docs/blue-warrior.md) and [docs/red-mage.md](docs/red-mage.md).
 
 ## Combat and network spike
 
-The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, third-person mouse camera, jump, toggle air leg-tuck / grounded crouch (crouch speed 2/3), health, first-to-two rounds, and rematch. The blue host also has a three-hit sword combo and a tucked airborne spin slash.
+The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, third-person mouse camera, jump, toggle air leg-tuck / grounded crouch (crouch speed 2/3), health, first-to-two rounds, and rematch. Blue has a three-hit sword combo with a 0.5 s knock-up on the third hit and an airborne spin that reflects projectiles. Red fires a stunning orb and can dash backward by pressing jump during the post-cast window.
 
-The two characters come from CharacterData packages (`blue_warrior` and `placeholder_warden`). Only each character's slot-1 basic attack is wired in so far.
+The two characters come from CharacterData packages (`blue_warrior` and `red_mage`). Only each character's slot-1 basic attack is wired in so far.
 
-Controls: `WASD` camera-relative movement, mouse look, left mouse button attack, `SPACE` jump, `SHIFT` toggle crouch on ground / toggle leg-tuck in air, `R` rematch, `ESC` release mouse. For Blue Warrior, repeated LMB chains the three ground stages; LMB while tucked in mid-air performs the spin slash.
+Controls: `WASD` camera-relative movement, mouse look, left mouse button attack, `SPACE` jump, `SHIFT` toggle crouch on ground / toggle leg-tuck in air, `R` rematch, `ESC` release mouse. Blue chains three ground sword stages with LMB and uses LMB while tucked in mid-air for the spin slash. Red fires with LMB; `SPACE` during the 0.5 s post-cast window dashes backward instead of jumping.
 
 See [docs/combat-spike.md](docs/combat-spike.md) and [docs/network-spike.md](docs/network-spike.md) for controls, tests, and limitations.
 
@@ -69,7 +69,7 @@ game/       Godot project: grey-box combat spike (in progress)
 docs/       architecture, roadmap, schema, decisions
 ```
 
-The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 grey-box combat spike. Blue Warrior's sword combo is the current combat showcase. Hit feedback, the remaining skills, and the final red character are next.
+The repository currently contains the Godot 4.8 project shell, CharacterData v0.1, and the LAN 1v1 grey-box combat spike. Both official prototypes are now playable. Hit feedback and the remaining skills are next.
 
 ## Contributing
 
