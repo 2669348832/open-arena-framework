@@ -40,7 +40,7 @@ game/       Godot project: training, 1v1 rooms, UI (planned)
 docs/       architecture, roadmap, decisions
 ```
 
-Nothing in `core/`, `content/`, `net/`, `tools/`, or `game/` exists yet. The first code commit will be the grey-box 1v1 prototype.
+The repository currently contains the Godot 4.8 project shell (`project.godot`, `game/main.tscn`) and a boot scene with a grey-box floor and cover. There is no combat or networking code yet. The next code milestone is the grey-box 1v1 prototype.
 
 ## Contributing
 
