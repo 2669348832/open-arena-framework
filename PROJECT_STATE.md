@@ -1,6 +1,6 @@
 # Open Arena Framework — 项目状态与续接文档
 
-> 更新：2026-12-15 21:59（Asia/Shanghai）<br>
+> 更新：2026-12-15 22:03（Asia/Shanghai）<br>
 > 当前版本：`0.9.0`<br>
 > 网络协议：`9`<br>
 > 代码基线提交：`6ab7553`<br>
@@ -244,6 +244,10 @@ godot --headless --path . -- --join=127.0.0.1 --port=7782 --test-red=orb --net-l
 - 本机已装 `git` 和 `gh`，并已用仓库 deploy key 配置推送。
 - 由于 `github.com:443` / 22 端口不稳定，remote 使用：
   `ssh://git@ssh.github.com:443/2669348832/open-arena-framework.git`
+- 2026-12-15 推送时 `ssh.github.com:443` 多次连接重置/超时；本次使用同一个 deploy key 走 22 端口成功：
+  设置 `GIT_SSH_COMMAND` 为 `ssh -i C:\Users\26693\.ssh\open_arena_deploy -o IdentitiesOnly=yes`，然后执行
+  `git push ssh://git@github.com:22/2669348832/open-arena-framework.git main:main`，并 fetch 更新 `origin/main`。
+  仓库的 remote 配置仍保留原来的 443 地址。
 - 不要把密码、token、SSH 私钥写进仓库。
 - Week 1 issue：#1、#2 已关闭；#3（基础人形骨架和灰盒地图）、#4（直连测试计划/版本规则）、#5（首篇 devlog）仍是早期遗留项，后续按需处理。
 - 素材必须登记到 `ASSETS_LICENSE.md`；不要提交未授权 IP、音乐、模型。
