@@ -2,7 +2,7 @@
 
 An open-source, data-driven 3D arena framework built with Godot 4. The long-term goal is a community-driven platform where characters, maps, and leagues live in the community, while official infrastructure stays small and transparent.
 
-> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, basic attacks, health, rounds, and rematch. There is no final art or character editor yet.
+> **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, third-person mouse camera, basic attacks, jump, crouch, health, rounds, and rematch. There is no final art or character editor yet.
 
 ## Why this project
 
@@ -34,9 +34,11 @@ Both placeholder characters are data-only; their model, animation, VFX, and SFX 
 
 ## Combat and network spike
 
-The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, two capsule characters, health, first-to-two rounds, and rematch.
+The current build includes a LAN 1v1 grey-box combat spike: Host / Join, direct IP + port, protocol and game version handshake, host-authoritative movement and attacks, third-person mouse camera, jump, crouch, health, first-to-two rounds, and rematch.
 
 The two placeholder characters come from CharacterData packages (`placeholder_striker` and `placeholder_warden`). Only each character's slot-1 basic attack is wired in so far.
+
+Controls: `WASD` camera-relative movement, mouse look, left mouse button attack, `SPACE` jump, `SHIFT` crouch, `R` rematch, `ESC` release mouse.
 
 See [docs/combat-spike.md](docs/combat-spike.md) and [docs/network-spike.md](docs/network-spike.md) for controls, tests, and limitations.
 
@@ -54,9 +56,9 @@ This project is not affiliated with, or endorsed by, any existing game, franchis
 ```text
 core/       engine-agnostic combat and session logic (planned)
 content/    character packages, rigs, maps, data (in progress)
-net/        session, host authority, version checks (planned)
+net/        session, host authority, version checks (in progress)
 tools/       validators and content tooling (in progress)
-game/       Godot project shell: boot scene (combat/UI planned)
+game/       Godot project: grey-box combat spike (in progress)
 docs/       architecture, roadmap, schema, decisions
 ```
 

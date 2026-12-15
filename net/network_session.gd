@@ -16,12 +16,13 @@ signal peer_joined(peer_id: int)
 signal peer_left(peer_id: int)
 signal session_failed(reason: String)
 signal status_changed(text: String)
-signal remote_input_received(input: Vector2)
+signal remote_input_received(input: Dictionary)
+signal remote_jump_received()
 signal remote_attack_received()
 signal remote_rematch_received()
 signal remote_state_received(states: Dictionary)
 
-const PROTOCOL_VERSION := 2
+const PROTOCOL_VERSION := 3
 const DEFAULT_GAME_VERSION := "0.1.0"
 
 var protocol_version: int = PROTOCOL_VERSION
@@ -92,10 +93,16 @@ func leave() -> void:
 	status_changed.emit("Disconnected.")
 
 
-func submit_input(input: Vector2) -> void:
+func submit_input(input: Dictionary) -> void:
 	if _role != "client" or _local_id == 0:
 		return
-	_submit_input.rpc_id(1, input.limit_length(1.0))
+	_submit_input.rpc_id(1, input)
+
+
+func submit_jump() -> void:
+	if _role != "client" or _local_id == 0:
+		return
+	_submit_jump.rpc_id(1)
 
 
 func submit_attack() -> void:
@@ -204,13 +211,21 @@ func _reject(reason: String) -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _submit_input(input: Vector2) -> void:
+func _submit_input(input: Dictionary) -> void:
 	if _role != "host":
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender != _client_peer_id:
 		return
-	remote_input_received.emit(input.limit_length(1.0))
+	remote_input_received.emit(input)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _submit_jump() -> void:
+	if _role != "host":
+		return
+	if multiplayer.get_remote_sender_id() == _client_peer_id:
+		remote_jump_received.emit()
 
 
 @rpc("any_peer", "call_remote", "reliable")

@@ -32,7 +32,7 @@ A character package is a directory named after its character `id`, containing `c
 | `tags` | array[string] | yes | Free-form tags for filtering/search. |
 | `rig` | string | yes | Must reference `content/rigs/<rig>.json`. |
 | `visuals` | object | yes | `model`, `materials`, `animation_set`; `null` allowed until assets exist. |
-| `stats` | object | yes | Flat numeric attributes such as `max_health` and `move_speed`. |
+| `stats` | object | yes | Flat numeric attributes such as `max_health`, `height`, and `move_speed`. The current spike reads `max_health`, `height`, and `move_speed`; jump and crouch heights are derived from `height`. |
 | `budget` | object | yes | `{ "total": <number> }`; see Budget below. |
 | `modules` | object | yes | `attack`, `defense`, and `passive` module arrays. |
 | `skills` | array | yes | Active skills; each references a module. |

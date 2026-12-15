@@ -7,13 +7,22 @@ extends Node3D
 ## no prediction, no physics collision, no art, and no authentication.
 
 const ARENA_HALF_EXTENT := 9.0
-const PLAYER_HEIGHT := 0.9
 const SNAPSHOT_INTERVAL := 0.05
 const INTERPOLATION_SPEED := 12.0
 const ROUND_END_DELAY := 2.0
 const WINS_NEEDED := 2
 const AUTO_DUEL_ATTACK_INTERVAL := 0.6
 const DEFAULT_MOVE_SPEED := 5.5
+const DEFAULT_HEIGHT := 1.8
+const JUMP_HEIGHT_RATIO := 0.5
+const GRAVITY := 20.0
+const GROUND_Y := 0.0
+
+const CAMERA_DISTANCE := 5.8
+const CAMERA_PITCH_MIN := -0.15
+const CAMERA_PITCH_MAX := 0.9
+const CAMERA_PITCH_DEFAULT := 0.35
+const MOUSE_SENSITIVITY := 0.0025
 
 const CHARACTER_HOST := "placeholder_striker"
 const CHARACTER_CLIENT := "placeholder_warden"
@@ -28,11 +37,19 @@ var local_id: int = 0
 var remote_peer_id: int = 0
 var players: Dictionary = {}
 var player_states: Dictionary = {}
+var player_visuals: Dictionary = {}
 var target_positions: Dictionary = {}
 var target_rotations: Dictionary = {}
-var remote_input: Vector2 = Vector2.ZERO
+var remote_move: Vector2 = Vector2.ZERO
+var remote_yaw: float = 0.0
+var remote_jump_pressed: bool = false
+var remote_crouch_held: bool = false
+var jump_pressed: bool = false
 var snapshot_accumulator: float = 0.0
 var player_root: Node3D
+var camera: Camera3D
+var camera_yaw: float = 0.0
+var camera_pitch: float = CAMERA_PITCH_DEFAULT
 
 var round_number: int = 1
 var round_over: bool = false
@@ -67,6 +84,8 @@ var auto_duel: bool = false
 var auto_rematch: bool = false
 var auto_rematch_sent: bool = false
 var auto_duel_attack_accum: float = 0.0
+var test_jump: bool = false
+var test_crouch: bool = false
 var net_log: bool = false
 var elapsed: float = 0.0
 var log_accumulator: float = 0.0
@@ -74,6 +93,8 @@ var log_accumulator: float = 0.0
 
 func _ready() -> void:
 	_parse_command_line()
+	if DisplayServer.get_name() != "headless":
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_setup_environment()
 	_setup_camera_and_light()
 	_setup_arena()
@@ -120,6 +141,10 @@ func _parse_command_line() -> void:
 			auto_duel = true
 		elif arg == "--auto-rematch":
 			auto_rematch = true
+		elif arg == "--test-jump":
+			test_jump = true
+		elif arg == "--test-crouch":
+			test_crouch = true
 		elif arg == "--net-log":
 			net_log = true
 
@@ -144,7 +169,7 @@ func _setup_environment() -> void:
 
 
 func _setup_camera_and_light() -> void:
-	var camera := Camera3D.new()
+	camera = Camera3D.new()
 	camera.position = Vector3(0.0, 6.0, 11.0)
 	add_child(camera)
 	camera.look_at(Vector3(0.0, 0.8, 0.0), Vector3.UP)
@@ -273,7 +298,7 @@ func _setup_ui() -> void:
 	content.add_child(status_label)
 
 	var help_label := Label.new()
-	help_label.text = "WASD moves. SPACE attacks. R rematches after a match. Host opens the port; client joins the host IP and port."
+	help_label.text = "WASD moves. Mouse looks. LMB attacks. SPACE jumps (half character height). SHIFT crouches. R rematches. ESC releases the mouse."
 	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_label.add_theme_font_size_override("font_size", 11)
 	help_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.86))
@@ -355,6 +380,7 @@ func _connect_network_signals() -> void:
 	network.session_failed.connect(_on_session_failed)
 	network.status_changed.connect(_set_status)
 	network.remote_input_received.connect(_on_remote_input_received)
+	network.remote_jump_received.connect(_on_remote_jump_received)
 	network.remote_attack_received.connect(_on_remote_attack_received)
 	network.remote_rematch_received.connect(_on_remote_rematch_received)
 	network.remote_state_received.connect(_on_remote_state_received)
@@ -405,6 +431,11 @@ func _on_hosting_started(host_id: int) -> void:
 	_spawn_player(host_id, true)
 	_host_start_match()
 	match_panel.visible = true
+	camera_yaw = 0.0
+	camera_pitch = CAMERA_PITCH_DEFAULT
+	if test_jump:
+		jump_pressed = true
+	_set_mouse_captured(true)
 	_set_status("Hosting on port %d. Waiting for client..." % _get_port())
 	get_viewport().gui_release_focus()
 	_update_controls()
@@ -417,7 +448,12 @@ func _on_client_ready(assigned_id: int) -> void:
 	_spawn_player(1, false)
 	_spawn_player(assigned_id, true)
 	match_panel.visible = true
-	_set_status("Connected as client. WASD move, SPACE attack.")
+	camera_yaw = 0.0
+	camera_pitch = CAMERA_PITCH_DEFAULT
+	if test_jump:
+		network.submit_jump()
+	_set_mouse_captured(true)
+	_set_status("Connected as client. WASD move, LMB attack, SPACE jump, SHIFT crouch.")
 	get_viewport().gui_release_focus()
 	_update_match_ui()
 	_update_controls()
@@ -439,7 +475,10 @@ func _on_peer_left(peer_id: int) -> void:
 		return
 	_remove_player(peer_id)
 	remote_peer_id = 0
-	remote_input = Vector2.ZERO
+	remote_move = Vector2.ZERO
+	remote_yaw = 0.0
+	remote_jump_pressed = false
+	remote_crouch_held = false
 	_host_start_match()
 	_set_status("Client left. Waiting for another client...")
 	_update_match_ui()
@@ -453,6 +492,7 @@ func _on_session_failed(reason: String) -> void:
 	_clear_players()
 	_reset_match_fields()
 	match_panel.visible = false
+	_set_mouse_captured(false)
 	_set_status(reason)
 	_update_controls()
 
@@ -465,12 +505,21 @@ func _on_leave_pressed() -> void:
 	_clear_players()
 	_reset_match_fields()
 	match_panel.visible = false
+	_set_mouse_captured(false)
 	_set_status("Disconnected.")
 	_update_controls()
 
 
-func _on_remote_input_received(input: Vector2) -> void:
-	remote_input = input.limit_length(1.0)
+func _on_remote_input_received(input: Dictionary) -> void:
+	var move_value: Variant = input.get("move", Vector2.ZERO)
+	if move_value is Vector2:
+		remote_move = (move_value as Vector2).limit_length(1.0)
+	remote_yaw = wrapf(float(input.get("yaw", 0.0)), -PI, PI)
+	remote_crouch_held = bool(input.get("crouch", false))
+
+
+func _on_remote_jump_received() -> void:
+	remote_jump_pressed = true
 
 
 func _on_remote_attack_received() -> void:
@@ -505,6 +554,10 @@ func _on_remote_state_received(snapshot: Dictionary) -> void:
 			state.max_health = float(info.get("max_health", state.max_health))
 			state.score = int(info.get("score", 0))
 			state.attack.phase = "active" if bool(info.get("attacking", false)) else "idle"
+			var crouching := bool(info.get("crouching", false))
+			if bool(state.crouching) != crouching:
+				state.crouching = crouching
+				_update_player_visual(peer_id, crouching)
 
 	_update_match_ui()
 
@@ -531,21 +584,22 @@ func _reset_match_fields() -> void:
 	match_over = false
 	round_winner = 0
 	round_end_timer = 0.0
-	remote_input = Vector2.ZERO
+	remote_move = Vector2.ZERO
+	remote_yaw = 0.0
+	remote_jump_pressed = false
+	remote_crouch_held = false
 	snapshot_accumulator = 0.0
 	auto_duel_attack_accum = 0.0
 
 
 func _spawn_position(peer_id: int) -> Vector3:
 	if peer_id == 1:
-		return Vector3(-2.0, PLAYER_HEIGHT, 0.0)
-	return Vector3(2.0, PLAYER_HEIGHT, 0.0)
+		return Vector3(-2.0, GROUND_Y, 0.0)
+	return Vector3(2.0, GROUND_Y, 0.0)
 
 
-func _spawn_rotation(peer_id: int) -> float:
-	if peer_id == 1:
-		return -PI / 2.0
-	return PI / 2.0
+func _spawn_rotation(_peer_id: int) -> float:
+	return 0.0
 
 
 func _host_start_match() -> void:
@@ -560,7 +614,10 @@ func _host_reset_match_fields() -> void:
 	match_over = false
 	round_winner = 0
 	round_end_timer = 0.0
-	remote_input = Vector2.ZERO
+	remote_move = Vector2.ZERO
+	remote_yaw = 0.0
+	remote_jump_pressed = false
+	remote_crouch_held = false
 	snapshot_accumulator = 0.0
 	auto_duel_attack_accum = 0.0
 	if not player_states.is_empty():
@@ -575,12 +632,17 @@ func _host_reset_round_state() -> void:
 		var state: Dictionary = player_states[peer_id]
 		state.health = state.max_health
 		state.attack = _make_attack_state(state.character)
+		state.crouching = false
+		state.current_height = state.standing_height
+		state.vertical_velocity = 0.0
+		state.on_ground = true
 		if players.has(peer_id):
 			var node: Node3D = players[peer_id]
 			node.position = _spawn_position(peer_id)
 			node.rotation.y = _spawn_rotation(peer_id)
 			target_positions[peer_id] = node.position
 			target_rotations[peer_id] = node.rotation.y
+			_update_player_visual(peer_id, false)
 
 
 func _make_attack_state(character: Dictionary) -> Dictionary:
@@ -614,6 +676,11 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		_set_status("Could not load character package: %s" % character_id)
 		return
 
+	var stats: Dictionary = character.get("stats", {})
+	var max_health := CharacterData.get_max_health(character)
+	var standing_height := CharacterData.get_height(character)
+	var display_name := str(character.get("display_name", character_id))
+
 	var player := Node3D.new()
 	player.name = "Player_%d" % peer_id
 	player.position = _spawn_position(peer_id)
@@ -625,10 +692,11 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 
 	var capsule := CapsuleMesh.new()
 	capsule.radius = 0.4
-	capsule.height = 1.8
+	capsule.height = standing_height
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.mesh = capsule
 	mesh_instance.material_override = material
+	mesh_instance.position = Vector3(0.0, standing_height * 0.5, 0.0)
 	player.add_child(mesh_instance)
 
 	var marker_material := StandardMaterial3D.new()
@@ -639,7 +707,7 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	marker.name = "FacingMarker"
 	marker.mesh = marker_mesh
 	marker.material_override = marker_material
-	marker.position = Vector3(0.0, 0.0, -0.55)
+	marker.position = Vector3(0.0, standing_height * 0.5, -0.55)
 	player.add_child(marker)
 
 	var label := Label3D.new()
@@ -647,18 +715,21 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	label.font_size = 44
 	label.outline_size = 8
 	label.pixel_size = 0.006
-	label.position = Vector3(0.0, 1.35, 0.0)
+	label.position = Vector3(0.0, standing_height + 0.35, 0.0)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	player.add_child(label)
 
 	player_root.add_child(player)
 	players[peer_id] = player
+	player_visuals[peer_id] = {
+		"capsule_mesh": capsule,
+		"capsule_instance": mesh_instance,
+		"marker": marker,
+		"label": label
+	}
 	target_positions[peer_id] = player.position
 	target_rotations[peer_id] = player.rotation.y
 
-	var stats: Dictionary = character.get("stats", {})
-	var max_health := CharacterData.get_max_health(character)
-	var display_name := str(character.get("display_name", character_id))
 	player_states[peer_id] = {
 		"character": character,
 		"character_id": character_id,
@@ -666,11 +737,39 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"max_health": max_health,
 		"health": max_health,
 		"move_speed": float(stats.get("move_speed", DEFAULT_MOVE_SPEED)),
+		"standing_height": standing_height,
+		"current_height": standing_height,
+		"crouching": false,
+		"vertical_velocity": 0.0,
+		"on_ground": true,
 		"score": 0,
 		"attack": _make_attack_state(character)
 	}
+	_update_player_visual(peer_id, false)
 	if net_log:
 		print("MAIN spawned player %d (%s) local=%s" % [peer_id, display_name, str(is_local)])
+
+
+func _update_player_visual(peer_id: int, crouching: bool) -> void:
+	if not player_visuals.has(peer_id) or not player_states.has(peer_id):
+		return
+	var state: Dictionary = player_states[peer_id]
+	var height := float(state.get("current_height", DEFAULT_HEIGHT))
+	if crouching:
+		height = float(state.standing_height) * 0.5
+	else:
+		height = float(state.standing_height)
+	state.current_height = height
+
+	var visuals: Dictionary = player_visuals[peer_id]
+	var capsule_mesh: CapsuleMesh = visuals.capsule_mesh
+	capsule_mesh.height = height
+	var capsule_instance: MeshInstance3D = visuals.capsule_instance
+	capsule_instance.position.y = height * 0.5
+	var marker: MeshInstance3D = visuals.marker
+	marker.position.y = height * 0.5
+	var label: Label3D = visuals.label
+	label.position.y = height + 0.35
 
 
 func _remove_player(peer_id: int) -> void:
@@ -679,6 +778,7 @@ func _remove_player(peer_id: int) -> void:
 	var player: Node3D = players[peer_id]
 	players.erase(peer_id)
 	player_states.erase(peer_id)
+	player_visuals.erase(peer_id)
 	target_positions.erase(peer_id)
 	target_rotations.erase(peer_id)
 	player.queue_free()
@@ -690,11 +790,12 @@ func _clear_players() -> void:
 		player.queue_free()
 	players.clear()
 	player_states.clear()
+	player_visuals.clear()
 	target_positions.clear()
 	target_rotations.clear()
 
 
-func _get_local_input() -> Vector2:
+func _get_local_world_move() -> Vector2:
 	if has_test_input:
 		return test_input
 	if auto_duel and (role == "host" or role == "client"):
@@ -717,9 +818,32 @@ func _get_local_input() -> Vector2:
 		z -= 1.0
 	if Input.is_physical_key_pressed(KEY_S):
 		z += 1.0
-	if x != 0.0 or z != 0.0:
-		return Vector2(x, z).normalized()
-	return Vector2.ZERO
+	if x == 0.0 and z == 0.0:
+		return Vector2.ZERO
+
+	var local_move := Vector2(x, z).normalized()
+	# Rotate WASD relative to the camera yaw so W always moves toward the view.
+	return Vector2(
+		local_move.x * cos(camera_yaw) + local_move.y * sin(camera_yaw),
+		-local_move.x * sin(camera_yaw) + local_move.y * cos(camera_yaw)
+	)
+
+
+func _get_local_yaw() -> float:
+	if auto_duel and (role == "host" or role == "client"):
+		var opponent_id := _get_opponent_id()
+		if opponent_id != 0 and players.has(local_id) and players.has(opponent_id):
+			var local_pos: Vector3 = players[local_id].position
+			var opponent_pos: Vector3 = players[opponent_id].position
+			var dx := opponent_pos.x - local_pos.x
+			var dz := opponent_pos.z - local_pos.z
+			if Vector2(dx, dz).length_squared() > 0.0001:
+				return atan2(-dx, -dz)
+	return camera_yaw
+
+
+func _is_crouch_held() -> bool:
+	return test_crouch or Input.is_physical_key_pressed(KEY_SHIFT)
 
 
 func _get_opponent_id() -> int:
@@ -737,27 +861,56 @@ func _opponent_of(peer_id: int) -> int:
 	return 0
 
 
-func _host_move_player(peer_id: int, input: Vector2, delta: float) -> void:
+func _host_apply_input(
+	peer_id: int,
+	movement: Vector2,
+	yaw: float,
+	jump_requested: bool,
+	crouch_held: bool,
+	delta: float
+) -> void:
 	if not players.has(peer_id) or not player_states.has(peer_id):
 		return
 	var state: Dictionary = player_states[peer_id]
 	if state.health <= 0.0:
 		return
 	var player: Node3D = players[peer_id]
-	var movement := input.limit_length(1.0)
+
+	if bool(state.crouching) != crouch_held:
+		state.crouching = crouch_held
+		_update_player_visual(peer_id, crouch_held)
+
+	player.rotation.y = yaw
+
+	if jump_requested and bool(state.on_ground):
+		var jump_height := float(state.standing_height) * JUMP_HEIGHT_RATIO
+		state.vertical_velocity = sqrt(2.0 * GRAVITY * jump_height)
+		state.on_ground = false
+		if net_log:
+			print("MATCH jump peer=%d height=%.2f" % [peer_id, jump_height])
+
+	if not bool(state.on_ground):
+		state.vertical_velocity = float(state.vertical_velocity) - GRAVITY * delta
+		player.position.y = float(player.position.y) + float(state.vertical_velocity) * delta
+		if player.position.y <= GROUND_Y:
+			player.position.y = GROUND_Y
+			state.vertical_velocity = 0.0
+			state.on_ground = true
+	else:
+		player.position.y = GROUND_Y
+
+	var move := movement.limit_length(1.0)
 	var speed := float(state.get("move_speed", DEFAULT_MOVE_SPEED))
 	player.position.x = clampf(
-		player.position.x + movement.x * speed * delta,
+		player.position.x + move.x * speed * delta,
 		-ARENA_HALF_EXTENT,
 		ARENA_HALF_EXTENT
 	)
 	player.position.z = clampf(
-		player.position.z + movement.y * speed * delta,
+		player.position.z + move.y * speed * delta,
 		-ARENA_HALF_EXTENT,
 		ARENA_HALF_EXTENT
 	)
-	if movement.length_squared() > 0.0001:
-		player.rotation.y = atan2(-movement.x, -movement.y)
 
 
 func _request_attack() -> void:
@@ -964,7 +1117,7 @@ func _update_match_ui() -> void:
 	elif round_over:
 		result_label.text = "Round %d — %s wins." % [round_number, _player_side_name(round_winner)]
 	else:
-		result_label.text = "SPACE attack. First to %d rounds." % WINS_NEEDED
+		result_label.text = "LMB attack. First to %d rounds." % WINS_NEEDED
 
 
 func _broadcast_snapshot() -> void:
@@ -982,6 +1135,7 @@ func _broadcast_snapshot() -> void:
 			"health": state.health,
 			"max_health": state.max_health,
 			"score": state.score,
+			"crouching": state.crouching,
 			"attacking": state.attack.phase != "idle"
 		}
 	var snapshot := {
@@ -996,6 +1150,24 @@ func _broadcast_snapshot() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+			var motion := event as InputEventMouseMotion
+			camera_yaw = wrapf(camera_yaw - motion.relative.x * MOUSE_SENSITIVITY, -PI, PI)
+			camera_pitch = clampf(
+				camera_pitch + motion.relative.y * MOUSE_SENSITIVITY,
+				CAMERA_PITCH_MIN,
+				CAMERA_PITCH_MAX
+			)
+		return
+
+	if event is InputEventMouseButton:
+		var mouse_button := event as InputEventMouseButton
+		if mouse_button.pressed and mouse_button.button_index == MOUSE_BUTTON_LEFT:
+			if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+				_request_attack()
+		return
+
 	if not (event is InputEventKey):
 		return
 	var key_event := event as InputEventKey
@@ -1003,17 +1175,35 @@ func _input(event: InputEvent) -> void:
 		return
 	var key := key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
 	if key == KEY_SPACE:
-		_request_attack()
+		if role == "host":
+			jump_pressed = true
+		elif role == "client":
+			network.submit_jump()
 	elif key == KEY_R:
 		_request_rematch()
+	elif key == KEY_ESCAPE:
+		_toggle_mouse_capture()
 
 
 func _physics_process(delta: float) -> void:
 	if role == "host":
 		if not round_over and not match_over:
-			_host_move_player(local_id, _get_local_input(), delta)
+			var local_jump := jump_pressed
+			jump_pressed = false
+			_host_apply_input(
+				local_id, _get_local_world_move(), _get_local_yaw(),
+				local_jump, _is_crouch_held(), delta
+			)
 			if remote_peer_id != 0:
-				_host_move_player(remote_peer_id, remote_input, delta)
+				var remote_jump := remote_jump_pressed
+				remote_jump_pressed = false
+				_host_apply_input(
+					remote_peer_id, remote_move, remote_yaw,
+					remote_jump, remote_crouch_held, delta
+				)
+		else:
+			jump_pressed = false
+			remote_jump_pressed = false
 		_host_update_attacks(delta)
 		_host_advance_rounds(delta)
 		snapshot_accumulator += delta
@@ -1021,7 +1211,11 @@ func _physics_process(delta: float) -> void:
 			snapshot_accumulator = 0.0
 			_broadcast_snapshot()
 	elif role == "client":
-		network.submit_input(_get_local_input())
+		network.submit_input({
+			"move": _get_local_world_move(),
+			"yaw": _get_local_yaw(),
+			"crouch": _is_crouch_held()
+		})
 
 
 func _process(delta: float) -> void:
@@ -1039,6 +1233,8 @@ func _process(delta: float) -> void:
 						float(target_rotations[peer_id]),
 						minf(1.0, delta * INTERPOLATION_SPEED)
 					)
+
+	_update_camera()
 
 	if auto_duel and (role == "host" or role == "client"):
 		auto_duel_attack_accum += delta
@@ -1069,15 +1265,53 @@ func _process(delta: float) -> void:
 			_log_state()
 
 
+func _set_mouse_captured(captured: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE)
+
+
+func _toggle_mouse_capture() -> void:
+	if role != "host" and role != "client":
+		return
+	if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+		_set_mouse_captured(false)
+	else:
+		_set_mouse_captured(true)
+
+
+func _update_camera() -> void:
+	if camera == null:
+		return
+	if (role == "host" or role == "client") and players.has(local_id) and player_states.has(local_id):
+		var player: Node3D = players[local_id]
+		var state: Dictionary = player_states[local_id]
+		var target := player.position + Vector3(0.0, float(state.current_height) * 0.7, 0.0)
+		var horizontal := cos(camera_pitch) * CAMERA_DISTANCE
+		var vertical := sin(camera_pitch) * CAMERA_DISTANCE
+		var offset := Vector3(
+			sin(camera_yaw) * horizontal,
+			vertical,
+			cos(camera_yaw) * horizontal
+		)
+		camera.global_position = target + offset
+		camera.look_at(target, Vector3.UP)
+	else:
+		camera.global_position = Vector3(0.0, 6.0, 11.0)
+		camera.look_at(Vector3(0.0, 0.8, 0.0), Vector3.UP)
+
+
 func _log_state() -> void:
 	var parts := PackedStringArray()
 	for peer_id in players:
 		var player: Node3D = players[peer_id]
 		var health_text := "?"
+		var height_text := "?"
 		if player_states.has(peer_id):
 			health_text = "%.0f" % float(player_states[peer_id].health)
-		parts.append("%d(%.2f,%.2f)hp=%s" % [
-			peer_id, player.position.x, player.position.z, health_text
+			height_text = "%.2f" % float(player_states[peer_id].current_height)
+		parts.append("%d(%.2f,%.2f,%.2f)hp=%s h=%s" % [
+			peer_id, player.position.x, player.position.y, player.position.z, health_text, height_text
 		])
 	print("STATE role=%s local=%d round=%d over=%s match=%s score=[%s] players=%s" % [
 		role, local_id, round_number, str(round_over), str(match_over), _score_text(), ", ".join(parts)

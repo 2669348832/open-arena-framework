@@ -16,8 +16,12 @@ godot --path .
 
 Controls:
 
-- `WASD` — move
-- `SPACE` — basic attack
+- `WASD` — camera-relative movement
+- Mouse — third-person camera
+- Left mouse button — basic attack
+- `SPACE` — jump
+- `SHIFT` — crouch
 - `R` — rematch after a match ends
+- `ESC` — release / recapture the mouse
 
-The host is authoritative for movement, attacks, hit detection, health, and rounds. See [docs/combat-spike.md](../docs/combat-spike.md) for test instructions and limitations.
+The host is authoritative for movement, jump, crouch, attacks, hit detection, health, and rounds. See [docs/combat-spike.md](../docs/combat-spike.md) for test instructions and limitations.

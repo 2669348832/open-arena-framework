@@ -1,6 +1,6 @@
 # Grey-box combat spike
 
-Status: implemented and auto-duel tested with two headless processes on loopback. A two-machine LAN combat test is still needed.
+Status: implemented with third-person camera, jump, and crouch. Auto-duel, jump, and crouch were tested with two headless processes on loopback. A two-machine LAN combat test is still needed.
 
 ## What works
 
@@ -17,6 +17,13 @@ Status: implemented and auto-duel tested with two headless processes on loopback
 - First to two rounds wins. Health and positions reset between rounds.
 - `R` requests a rematch after match end; the host performs the reset.
 - Client movement and facing are interpolated from host snapshots.
+- Third-person camera follows the controlled character (the host follows itself, the client follows its own capsule).
+- Mouse movement rotates the camera yaw/pitch; character facing and attack direction follow camera yaw.
+- `WASD` is camera-relative.
+- `LMB` attacks. `SPACE` jumps (jump height = 1/2 of standing character height; 0.90 for 1.8-tall characters).
+- `SHIFT` crouches (height = 1/2 of standing height; 0.90 for 1.8-tall characters).
+- Jump and crouch state are host-authoritative and replicated in snapshots.
+- `ESC` toggles mouse capture so the player can click **Leave**.
 
 ## Not in this spike
 
@@ -25,14 +32,21 @@ Status: implemented and auto-duel tested with two headless processes on loopback
 - Passive effects.
 - Knockback, stun, hitstop, camera shake, hit VFX/SFX, or hit reactions.
 - Client prediction or rollback.
+- Camera collision/occlusion or wall clipping prevention.
+- Jumping collision with arena obstacles; vertical physics only.
+- Crouch movement speed changes or crouch-specific hurtboxes.
 - Physics collision with arena obstacles.
 - Final character models, animations, arena art, or music.
 
 ## Controls
 
-- `WASD` — move
-- `SPACE` — basic attack
+- `WASD` — move relative to the camera
+- Mouse — rotate the third-person camera
+- Left mouse button — basic attack
+- `SPACE` — jump (half standing height)
+- `SHIFT` — crouch (half height)
 - `R` — rematch after a match ends
+- `ESC` — release / recapture the mouse
 
 ## Manual test
 
@@ -75,7 +89,11 @@ Two headless processes over loopback:
 - The match ended at `Host 0 - 2 Client`.
 - Client snapshots showed the same health, round, and score transitions as the host.
 - With `--auto-rematch` on the client, the host reset to round 1 and score 0-0 after the match ended.
+- With `--test-crouch` on the client, the host saw the client height change from 1.80 to 0.90.
+- With `--test-jump` on the client, the host logged `jump height=0.90` and saw the client snapshot Y rise (0.60) and return to 0.00.
 - No script or RPC errors were printed.
+
+Protocol version is `3` for the third-person camera / jump / crouch input revision. Game version is `0.3.0`.
 
 ## Next step
 

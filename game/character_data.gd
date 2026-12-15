@@ -27,6 +27,12 @@ static func get_max_health(character: Dictionary) -> float:
 	return float(stats.get("max_health", 100.0))
 
 
+static func get_height(character: Dictionary) -> float:
+	var stats: Dictionary = character.get("stats", {})
+	var height := float(stats.get("height", 1.8))
+	return height if height > 0.0 else 1.8
+
+
 static func get_basic_attack(character: Dictionary) -> Dictionary:
 	var skills: Array = character.get("skills", [])
 	var modules: Dictionary = character.get("modules", {})

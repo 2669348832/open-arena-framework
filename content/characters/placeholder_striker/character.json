@@ -14,6 +14,7 @@
   },
   "stats": {
     "max_health": 100,
+    "height": 1.8,
     "move_speed": 5.5,
     "max_stamina": 100,
     "stamina_regen": 20.0

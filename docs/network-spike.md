@@ -1,6 +1,6 @@
 # Network spike: LAN 1v1
 
-Status: accepted. User verified the LAN connection step on 2026-12-15. Protocol version is now 2 for the combat spike; the network layer also carries attack and rematch requests. See [combat-spike.md](combat-spike.md).
+Status: accepted. User verified the LAN connection step on 2026-12-15. The network layer now carries camera yaw, crouch state, jump requests, attack requests, and rematch requests. See [combat-spike.md](combat-spike.md).
 
 ## What works
 
@@ -48,8 +48,8 @@ Move with `WASD` in each window. The host owns movement; the client's character 
 
 ## Version check
 
-- Protocol version: `2`
-- Game version: read from `application/config/version` in `project.godot` (`0.2.0` for the combat spike)
+- Protocol version: `3`
+- Game version: read from `application/config/version` in `project.godot` (`0.3.0` for the third-person control spike)
 
 On mismatch, the host sends a rejection reason and does not spawn the client. A mismatch can be tested with:
 
