@@ -1,9 +1,9 @@
 {
   "schema_version": "0.1.0",
   "id": "blue_warrior",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "display_name": "Blue Warrior",
-  "description": "Blue sword warrior. Three-hit ground sword combo plus an aerial spin slash when tucked in the air. Damage and timing values are provisional.",
+  "description": "Blue sword warrior. Three-hit ground sword combo with a 1m forward lunge on the first stage, a 0.5s knock-up on the third, and an aerial spin slash that reflects projectiles. Damage and timing values are provisional.",
   "status": "prototype",
   "tags": ["prototype", "melee", "sword", "warrior"],
   "rig": "humanoid_a",
@@ -54,6 +54,7 @@
               "damage": 10,
               "range": 2.0,
               "hit_arc_degrees": 120,
+              "forward_lunge": 1.0,
               "start": {
                 "azimuth_degrees": 60.0,
                 "elevation_degrees": -35.0

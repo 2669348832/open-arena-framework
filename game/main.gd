@@ -323,7 +323,7 @@ func _setup_ui() -> void:
 	content.add_child(status_label)
 
 	var help_label := Label.new()
-	help_label.text = "WASD move. Mouse look. LMB attack. SPACE jump (half height). SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue sword: LMB chains three ground slashes; LMB while tucked in the air spins and reflects projectiles. Normal ground attacks are blocked while airborne.\nRed mage: LMB raises the staff and fires an orb; SPACE during the 0.5s post-cast window dashes backward."
+	help_label.text = "WASD move. Mouse look. LMB attack. SPACE jump (half height). SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue sword: LMB chains three ground slashes (first slash lunges 1m; attacks lock movement/jump); LMB while tucked in the air spins and reflects projectiles. Normal ground attacks are blocked while airborne.\nRed mage: LMB raises the staff and fires an orb; SPACE during the 0.5s post-cast window dashes back 3m."
 	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_label.add_theme_font_size_override("font_size", 11)
 	help_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.86))
@@ -1648,6 +1648,10 @@ func _is_player_dashing(attack: Dictionary) -> bool:
 	)
 
 
+func _is_player_attacking(attack: Dictionary) -> bool:
+	return str(attack.get("phase", "idle")) != "idle"
+
+
 func _host_apply_input(
 	peer_id: int,
 	movement: Vector2,
@@ -1687,17 +1691,18 @@ func _host_apply_input(
 		if jump_requested:
 			jump_consumed = _host_mage_consume_jump(peer_id, state, attack)
 			dashing = _is_player_dashing(attack)
-		if jump_requested and not jump_consumed and not dashing and bool(state.on_ground):
+		if (
+			jump_requested
+			and not jump_consumed
+			and not dashing
+			and not _is_player_attacking(attack)
+			and bool(state.on_ground)
+		):
 			var jump_height := float(state.standing_height) * JUMP_HEIGHT_RATIO
 			state.vertical_velocity = sqrt(2.0 * GRAVITY * jump_height)
 			state.on_ground = false
 			state.crouching = false
 			state.tucking = false
-			if (
-				str(attack.get("mode", "")) == "blade_combo"
-				and str(attack.get("action", "idle")) == "ground"
-			):
-				_host_cancel_attack(state, "jump")
 			if net_log:
 				print("MATCH jump peer=%d height=%.2f" % [peer_id, jump_height])
 
@@ -1779,7 +1784,7 @@ func _host_apply_input(
 	var speed := float(state.get("move_speed", DEFAULT_MOVE_SPEED))
 	if bool(state.crouching) and bool(state.on_ground):
 		speed *= 2.0 / 3.0
-	if disabled or dashing:
+	if disabled or dashing or _is_player_attacking(attack):
 		move = Vector2.ZERO
 	player.position.x = clampf(
 		player.position.x + move.x * speed * delta,
@@ -2018,7 +2023,7 @@ func _host_staff_update_dash_position(state: Dictionary, attack: Dictionary) -> 
 
 func _host_mage_consume_jump(
 	peer_id: int,
-	state: Dictionary,
+	_state: Dictionary,
 	attack: Dictionary
 ) -> bool:
 	if str(attack.get("mode", "")) != "staff_cast":
@@ -2033,9 +2038,8 @@ func _host_mage_consume_jump(
 		_host_staff_begin_dash(peer_id)
 		return true
 	if phase == "lower":
-		_staff_log("peer=%d jump cancels lower" % peer_id)
-		_host_cancel_attack(state, "jump")
-		return false
+		_staff_log("peer=%d jump ignored during lower" % peer_id)
+		return true
 	if phase == "dash":
 		return true
 	return false
@@ -2132,7 +2136,7 @@ func _host_blade_enter_phase(attack: Dictionary, phase: String, duration: float)
 
 func _host_update_blade_attack(
 	peer_id: int,
-	_state: Dictionary,
+	state: Dictionary,
 	attack: Dictionary,
 	delta: float
 ) -> void:
@@ -2142,6 +2146,9 @@ func _host_update_blade_attack(
 		float(attack.phase_duration)
 	)
 	attack.timer = float(attack.timer) - delta
+
+	if phase == "active" and str(attack.get("action", "")) == "ground":
+		_host_blade_update_lunge(state, attack)
 
 	if phase == "active" and not bool(attack.did_hit):
 		var active_config := _blade_action_config(attack)
@@ -2156,6 +2163,8 @@ func _host_update_blade_attack(
 	if phase == "startup":
 		var active_config := _blade_action_config(attack)
 		_host_blade_enter_phase(attack, "active", float(active_config.get("active", 0.1)))
+		if str(attack.get("action", "")) == "ground":
+			_host_blade_begin_lunge(state, attack, active_config)
 		_blade_log("peer=%d action=%s stage=%d active" % [
 			peer_id, str(attack.action), int(attack.stage) + 1
 		])
@@ -2195,6 +2204,43 @@ func _host_blade_finish_active(peer_id: int, attack: Dictionary) -> void:
 		var sheathe := float(attack.params.get("sheathe_duration", 0.15))
 		_host_blade_enter_phase(attack, "sheathe", sheathe)
 		_blade_log("peer=%d stage=%d sheathe=%.2fs" % [peer_id, stage_index + 1, sheathe])
+
+
+func _host_blade_begin_lunge(
+	state: Dictionary,
+	attack: Dictionary,
+	stage_config: Dictionary
+) -> void:
+	attack.erase("lunge_start")
+	attack.erase("lunge_end")
+	var distance := maxf(float(stage_config.get("forward_lunge", 0.0)), 0.0)
+	if distance <= 0.0 or not players.has(int(state.peer_id)):
+		return
+	var player: Node3D = players[int(state.peer_id)]
+	var forward := Vector3(-sin(player.rotation.y), 0.0, -cos(player.rotation.y))
+	var start := player.position
+	var end := start + forward * distance
+	end.x = clampf(end.x, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
+	end.z = clampf(end.z, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
+	end.y = start.y
+	attack.lunge_start = start
+	attack.lunge_end = end
+	_blade_log("peer=%d stage=%d lunge=%.2fm" % [
+		int(state.peer_id), int(attack.get("stage", 0)) + 1, distance
+	])
+
+
+func _host_blade_update_lunge(state: Dictionary, attack: Dictionary) -> void:
+	if not attack.has("lunge_start") or not attack.has("lunge_end"):
+		return
+	if not players.has(int(state.peer_id)):
+		return
+	var player: Node3D = players[int(state.peer_id)]
+	var start: Vector3 = attack.get("lunge_start", player.position)
+	var end: Vector3 = attack.get("lunge_end", player.position)
+	var duration := maxf(float(attack.get("phase_duration", 0.0)), 0.001)
+	var weight := clampf(float(attack.get("phase_elapsed", 0.0)) / duration, 0.0, 1.0)
+	player.position = start.lerp(end, weight)
 
 
 func _host_cancel_attack(state: Dictionary, reason: String) -> void:
@@ -2812,11 +2858,32 @@ func _run_blue_test(scenario: String) -> void:
 			await get_tree().create_timer(0.10).timeout
 			_request_attack()
 			await get_tree().create_timer(1.0).timeout
-		"jump-cancel":
+		"jump-block":
 			_request_attack()
 			await get_tree().create_timer(0.25).timeout
 			jump_pressed = true
 			await get_tree().create_timer(0.80).timeout
+		"lunge":
+			_request_attack()
+			await get_tree().create_timer(0.30).timeout
+			await get_tree().create_timer(0.70).timeout
+		"root":
+			_request_attack()
+			await get_tree().create_timer(0.25).timeout
+			var root_before: Vector3 = players[local_id].position
+			has_test_input = true
+			test_input = Vector2(0.0, -1.0)
+			jump_pressed = true
+			await get_tree().create_timer(0.20).timeout
+			var root_after: Vector3 = players[local_id].position
+			_blade_log("TEST_BLUE root movement delta=(%.2f,%.2f,%.2f)" % [
+				root_after.x - root_before.x,
+				root_after.y - root_before.y,
+				root_after.z - root_before.z
+			])
+			has_test_input = false
+			test_input = Vector2.ZERO
+			await get_tree().create_timer(0.50).timeout
 		"knockup":
 			camera_yaw = -PI / 2.0
 			has_test_input = true
@@ -2864,7 +2931,11 @@ func _run_blue_test(scenario: String) -> void:
 func _print_blue_test_summary(scenario: String) -> void:
 	var state: Dictionary = player_states.get(local_id, {})
 	var attack: Dictionary = state.get("attack", {})
-	print("TEST_BLUE scenario=%s action=%s stage=%d phase=%s elapsed=%.3f duration=%.3f cooldown=%.2f buffered=%s" % [
+	var player_value: Variant = players.get(local_id)
+	var pos := Vector3.ZERO
+	if player_value is Node3D:
+		pos = (player_value as Node3D).position
+	print("TEST_BLUE scenario=%s action=%s stage=%d phase=%s elapsed=%.3f duration=%.3f cooldown=%.2f buffered=%s pos=(%.2f,%.2f,%.2f)" % [
 		scenario,
 		str(attack.get("action", "?")),
 		int(attack.get("stage", 0)) + 1,
@@ -2872,7 +2943,8 @@ func _print_blue_test_summary(scenario: String) -> void:
 		float(attack.get("phase_elapsed", 0.0)),
 		float(attack.get("phase_duration", 0.0)),
 		float(attack.get("cooldown", 0.0)),
-		str(attack.get("input_buffered", false))
+		str(attack.get("input_buffered", false)),
+		pos.x, pos.y, pos.z
 	])
 
 
@@ -2911,6 +2983,30 @@ func _run_red_test(scenario: String) -> void:
 			await get_tree().create_timer(0.10).timeout
 			network.submit_attack()
 			await get_tree().create_timer(0.80).timeout
+		"move-lock":
+			await get_tree().create_timer(0.35).timeout
+			network.submit_attack()
+			var cast_wait := 0.0
+			while cast_wait < 0.40:
+				await get_tree().create_timer(0.02).timeout
+				cast_wait += 0.02
+				var local_state: Dictionary = player_states.get(local_id, {})
+				var local_attack: Dictionary = local_state.get("attack", {})
+				if str(local_attack.get("phase", "idle")) != "idle":
+					break
+			has_test_input = true
+			test_input = Vector2(0.0, 1.0)
+			var move_before: Vector3 = players[local_id].position
+			await get_tree().create_timer(0.20).timeout
+			var move_after: Vector3 = players[local_id].position
+			print("TEST_RED move-lock movement delta=(%.2f,%.2f,%.2f)" % [
+				move_after.x - move_before.x,
+				move_after.y - move_before.y,
+				move_after.z - move_before.z
+			])
+			has_test_input = false
+			test_input = Vector2.ZERO
+			await get_tree().create_timer(0.60).timeout
 		"reflect-shot":
 			camera_yaw = PI / 2.0
 			await get_tree().create_timer(0.40).timeout

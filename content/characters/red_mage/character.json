@@ -1,9 +1,9 @@
 {
   "schema_version": "0.1.0",
   "id": "red_mage",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "display_name": "Red Mage",
-  "description": "Red staff mage. A raised staff casts a stunning orb; pressing jump during the post-cast window performs a short backward dash. Damage, timing, health, and move speed are provisional.",
+  "description": "Red staff mage. A raised staff casts a stunning orb; pressing jump during the post-cast window performs a 3m backward dash. Damage, timing, health, and move speed are provisional.",
   "status": "prototype",
   "tags": ["prototype", "ranged", "mage", "staff"],
   "rig": "humanoid_a",
@@ -66,7 +66,7 @@
           },
           "followup": {
             "window": 0.5,
-            "dash_distance": 1.0,
+            "dash_distance": 3.0,
             "dash_duration": 0.15
           }
         }
