@@ -25,6 +25,18 @@ const CAMERA_PITCH_MAX := 0.9
 const CAMERA_PITCH_DEFAULT := 0.35
 const MOUSE_SENSITIVITY := 0.0025
 
+const HIT_FLASH_DURATION := 0.14
+const HIT_RECOIL_DURATION := 0.20
+const HIT_RECOIL_DISTANCE := 0.16
+const HIT_RECOIL_TILT_DEGREES := 6.0
+const HITSTOP_DURATION := 0.06
+const CAMERA_SHAKE_DURATION := 0.20
+const CAMERA_SHAKE_LOCAL_STRENGTH := 0.16
+const CAMERA_SHAKE_ATTACK_STRENGTH := 0.08
+const HIT_SFX_VOLUME_DB := -7.0
+const HIT_SFX_VOICES := 3
+const PROCEDURAL_AUDIO_MIX_RATE := 44100
+
 const CHARACTER_HOST := "blue_warrior"
 const CHARACTER_CLIENT := "red_mage"
 
@@ -59,6 +71,14 @@ var next_projectile_id: int = 1
 var camera: Camera3D
 var camera_yaw: float = 0.0
 var camera_pitch: float = CAMERA_PITCH_DEFAULT
+var effects_root: Node3D
+var hit_sound_players: Array = []
+var hit_sound_voice_index: int = 0
+var host_hitstop_timer: float = 0.0
+var client_hitstop_timer: float = 0.0
+var camera_shake_timer: float = 0.0
+var camera_shake_strength: float = 0.0
+var camera_shake_elapsed: float = 0.0
 
 var round_number: int = 1
 var round_over: bool = false
@@ -111,6 +131,7 @@ func _ready() -> void:
 	_setup_environment()
 	_setup_camera_and_light()
 	_setup_arena()
+	_setup_combat_feedback()
 	_setup_ui()
 	_setup_match_ui()
 	if not auto_join.is_empty():
@@ -244,6 +265,78 @@ func _make_spawn_pad(pad_name: String, pad_position: Vector3, color: Color) -> M
 	pad.material_override = material
 	pad.position = pad_position
 	return pad
+
+
+func _setup_combat_feedback() -> void:
+	effects_root = Node3D.new()
+	effects_root.name = "CombatFeedback"
+	add_child(effects_root)
+
+	var hit_sound := _build_hit_sound()
+	for voice in HIT_SFX_VOICES:
+		var player := AudioStreamPlayer.new()
+		player.name = "HitSound%d" % voice
+		player.stream = hit_sound
+		player.volume_db = HIT_SFX_VOLUME_DB
+		add_child(player)
+		hit_sound_players.append(player)
+
+
+## The grey-box build has no external audio assets. Generate a short, original
+## impact sample into memory so hit feedback has an audible cue.
+func _build_hit_sound() -> AudioStreamWAV:
+	var duration := 0.18
+	var sample_count := int(PROCEDURAL_AUDIO_MIX_RATE * duration)
+	var data := PackedByteArray()
+	data.resize(sample_count * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x0A11CE
+	for index in sample_count:
+		var t := float(index) / float(PROCEDURAL_AUDIO_MIX_RATE)
+		var attack := clampf(t / 0.002, 0.0, 1.0)
+		var thump := sin(TAU * 150.0 * t) * exp(-t * 24.0) * 0.62
+		var crack := rng.randf_range(-1.0, 1.0) * exp(-t * 85.0) * 0.42
+		var sample := clampf((thump + crack) * attack * 0.72, -1.0, 1.0)
+		data.encode_s16(index * 2, int(sample * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = PROCEDURAL_AUDIO_MIX_RATE
+	stream.stereo = false
+	stream.data = data
+	return stream
+
+
+func _play_hit_sound(damage: float) -> void:
+	if hit_sound_players.is_empty():
+		return
+	var player: AudioStreamPlayer = hit_sound_players[hit_sound_voice_index]
+	hit_sound_voice_index = (hit_sound_voice_index + 1) % hit_sound_players.size()
+	var heavy := damage >= 15.0
+	player.volume_db = HIT_SFX_VOLUME_DB + (-2.0 if heavy else 0.0)
+	player.pitch_scale = randf_range(0.90, 1.04) if heavy else randf_range(0.96, 1.08)
+	player.play()
+
+
+func _stop_hit_sounds() -> void:
+	for player_value in hit_sound_players:
+		if not is_instance_valid(player_value):
+			continue
+		var player: AudioStreamPlayer = player_value
+		player.stop()
+
+
+func _exit_tree() -> void:
+	_stop_hit_sounds()
+
+
+func _finish_auto_quit() -> void:
+	# Let the audio server release stopped playbacks before tearing down the
+	# tree; quitting in the same frame can report an active AudioStreamPlayback
+	# as an ObjectDB leak at process exit.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_stop_hit_sounds()
+	get_tree().quit()
 
 
 func _setup_ui() -> void:
@@ -587,12 +680,18 @@ func _on_remote_state_received(snapshot: Dictionary) -> void:
 	if role != "client":
 		return
 
-	round_number = int(snapshot.get("round", 1))
+	var new_round_number := int(snapshot.get("round", 1))
+	if new_round_number != round_number:
+		# A new round or rematch clears transient presentation state that was
+		# triggered by snapshot health deltas or status timers.
+		_reset_combat_feedback()
+	round_number = new_round_number
 	round_over = bool(snapshot.get("round_over", false))
 	match_over = bool(snapshot.get("match_over", false))
 	round_winner = int(snapshot.get("round_winner", 0))
 
 	var player_payload: Dictionary = snapshot.get("players", {})
+	var damage_events: Array = []
 	for peer_id in player_payload:
 		if not players.has(peer_id):
 			continue
@@ -601,7 +700,13 @@ func _on_remote_state_received(snapshot: Dictionary) -> void:
 		target_rotations[peer_id] = float(info.get("rotation_y", 0.0))
 		if player_states.has(peer_id):
 			var state: Dictionary = player_states[peer_id]
-			state.health = float(info.get("health", 0.0))
+			var previous_health := float(state.health)
+			state.health = float(info.get("health", previous_health))
+			if float(state.health) < previous_health - 0.001:
+				damage_events.append({
+					"target_id": int(peer_id),
+					"damage": previous_health - float(state.health)
+				})
 			state.max_health = float(info.get("max_health", state.max_health))
 			state.score = int(info.get("score", 0))
 			_apply_remote_attack_animation(peer_id, info.get("attack_anim", {}))
@@ -629,6 +734,33 @@ func _on_remote_state_received(snapshot: Dictionary) -> void:
 				state.tucking = tucking
 				state.on_ground = not airborne
 				_update_player_visual(peer_id)
+
+	# Snapshots carry health but no separate hit event. A health decrease is the
+	# host-authoritative confirmation that a hit landed, so both machines can
+	# present the same flash, recoil, VFX, sound, and camera shake at 20 Hz.
+	for damage_event in damage_events:
+		var target_id := int(damage_event.get("target_id", 0))
+		var attacker_id := _opponent_of(target_id)
+		if target_id == 0 or attacker_id == 0 or not players.has(target_id) or not players.has(attacker_id):
+			continue
+		var target_position: Vector3 = target_positions.get(
+			target_id, players[target_id].position
+		)
+		var attacker_position: Vector3 = target_positions.get(
+			attacker_id, players[attacker_id].position
+		)
+		var direction := Vector3(
+			target_position.x - attacker_position.x,
+			0.0,
+			target_position.z - attacker_position.z
+		)
+		_trigger_hit_feedback(
+			target_id,
+			attacker_id,
+			float(damage_event.get("damage", 0.0)),
+			direction,
+			"snapshot"
+		)
 
 	_apply_remote_projectiles(snapshot.get("projectiles", []))
 	_update_match_ui()
@@ -666,6 +798,7 @@ func _reset_match_fields() -> void:
 	remote_attack_queued = false
 	snapshot_accumulator = 0.0
 	auto_duel_attack_accum = 0.0
+	_reset_combat_feedback()
 
 
 func _spawn_position(peer_id: int) -> Vector3:
@@ -709,6 +842,7 @@ func _host_reset_match_fields() -> void:
 
 func _host_reset_round_state() -> void:
 	_clear_projectiles()
+	_reset_combat_feedback()
 	for peer_id in player_states:
 		var state: Dictionary = player_states[peer_id]
 		state.health = state.max_health
@@ -815,6 +949,12 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	player.position = _spawn_position(peer_id)
 	player.rotation.y = _spawn_rotation(peer_id)
 
+	# Presentation-only recoil/tilt lives under this node so the authoritative
+	# player transform can keep being driven by movement, attacks, and the network.
+	var visual_root := Node3D.new()
+	visual_root.name = "VisualRoot"
+	player.add_child(visual_root)
+
 	var material := StandardMaterial3D.new()
 	material.albedo_color = HOST_COLOR if peer_id == 1 else CLIENT_COLOR
 	material.roughness = 0.8
@@ -826,7 +966,15 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	mesh_instance.mesh = capsule
 	mesh_instance.material_override = material
 	mesh_instance.position = Vector3(0.0, standing_height * 0.5, 0.0)
-	player.add_child(mesh_instance)
+	visual_root.add_child(mesh_instance)
+
+	# A white overlay pops on damage and fades out; it does not replace the base
+	# team color, so a player still reads as blue or red while flashing.
+	var flash_material := StandardMaterial3D.new()
+	flash_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flash_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_material.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
+	mesh_instance.material_overlay = flash_material
 
 	var marker_material := StandardMaterial3D.new()
 	marker_material.albedo_color = Color(0.95, 0.96, 1.0)
@@ -837,7 +985,7 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	marker.mesh = marker_mesh
 	marker.material_override = marker_material
 	marker.position = Vector3(0.0, standing_height * 0.5, -0.55)
-	player.add_child(marker)
+	visual_root.add_child(marker)
 
 	var label := Label3D.new()
 	label.text = "Host" if peer_id == 1 else "Client"
@@ -846,10 +994,21 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	label.pixel_size = 0.006
 	label.position = Vector3(0.0, standing_height + 0.35, 0.0)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	player.add_child(label)
+	visual_root.add_child(label)
+
+	var status_label := Label3D.new()
+	status_label.name = "StatusLabel"
+	status_label.font_size = 36
+	status_label.outline_size = 10
+	status_label.pixel_size = 0.006
+	status_label.position = Vector3(0.0, standing_height + 0.72, 0.0)
+	status_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	status_label.no_depth_test = true
+	status_label.visible = false
+	visual_root.add_child(status_label)
 
 	var attack_state := _make_attack_state(character)
-	var weapon_info := _build_weapon_visual(player, attack_state.get("params", {}))
+	var weapon_info := _build_weapon_visual(visual_root, attack_state.get("params", {}))
 	if not weapon_info.is_empty():
 		# The weapon shows facing; the grey-box white marker would clutter the swing.
 		marker.visible = false
@@ -857,10 +1016,16 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	player_root.add_child(player)
 	players[peer_id] = player
 	player_visuals[peer_id] = {
+		"visual_root": visual_root,
 		"capsule_mesh": capsule,
 		"capsule_instance": mesh_instance,
+		"flash_material": flash_material,
+		"flash_timer": 0.0,
+		"recoil_timer": 0.0,
+		"recoil_direction": Vector3.ZERO,
 		"marker": marker,
 		"label": label,
+		"status_label": status_label,
 		"weapon_pivot": weapon_info.get("pivot"),
 		"weapon_data": weapon_info.get("data", {})
 	}
@@ -935,10 +1100,242 @@ func _update_player_visual(peer_id: int) -> void:
 	marker.position.y = center
 	var label: Label3D = visuals.label
 	label.position.y = float(state.body_top) + 0.35
+	var status_label: Label3D = visuals.status_label
+	status_label.position.y = float(state.body_top) + 0.72
 	_update_weapon_visual(peer_id)
 
 
-func _build_weapon_visual(player: Node3D, attack_params: Dictionary) -> Dictionary:
+func _trigger_hit_feedback(
+	target_id: int,
+	attacker_id: int,
+	damage: float,
+	world_direction: Vector3,
+	source: String
+) -> void:
+	if not players.has(target_id) or not player_states.has(target_id) or not player_visuals.has(target_id):
+		return
+	var visuals: Dictionary = player_visuals[target_id]
+	var target_player: Node3D = players[target_id]
+	var direction := Vector3(world_direction.x, 0.0, world_direction.z)
+	if direction.length_squared() < 0.0001:
+		direction = -target_player.global_transform.basis.z
+	direction = direction.normalized()
+	var local_direction := target_player.global_transform.basis.inverse() * direction
+	local_direction.y = 0.0
+	if local_direction.length_squared() < 0.0001:
+		local_direction = Vector3.FORWARD
+	local_direction = local_direction.normalized()
+	visuals.recoil_direction = local_direction
+	visuals.recoil_timer = HIT_RECOIL_DURATION
+	visuals.flash_timer = HIT_FLASH_DURATION
+
+	var state: Dictionary = player_states[target_id]
+	var body_top := float(state.get("body_top", state.get("standing_height", DEFAULT_HEIGHT)))
+	var impact_position := (
+		target_player.position
+		+ Vector3(0.0, body_top * 0.58, 0.0)
+		- direction * BODY_RADIUS * 0.6
+	)
+	_spawn_hit_effect(impact_position, damage, source)
+	_play_hit_sound(damage)
+
+	if role == "host":
+		host_hitstop_timer = maxf(host_hitstop_timer, HITSTOP_DURATION)
+	elif role == "client":
+		client_hitstop_timer = maxf(client_hitstop_timer, HITSTOP_DURATION)
+
+	if target_id == local_id:
+		_apply_camera_shake(CAMERA_SHAKE_LOCAL_STRENGTH)
+	elif attacker_id == local_id:
+		_apply_camera_shake(CAMERA_SHAKE_ATTACK_STRENGTH)
+
+	if net_log:
+		print("MATCH feedback target=%d attacker=%d damage=%.1f source=%s hitstop=%.2f" % [
+			target_id, attacker_id, damage, source, HITSTOP_DURATION
+		])
+
+
+func _spawn_hit_effect(impact_position: Vector3, damage: float, source: String) -> void:
+	if effects_root == null:
+		return
+	var color := Color(1.0, 0.90, 0.62)
+	if source == "projectile":
+		color = Color(1.0, 0.58, 0.25)
+	var power := clampf(0.85 + damage * 0.025, 0.9, 1.35)
+
+	var effect := Node3D.new()
+	effect.name = "HitEffect"
+	effect.position = impact_position
+	effects_root.add_child(effect)
+
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.16
+	sphere.height = 0.32
+	sphere.radial_segments = 16
+	sphere.rings = 8
+	var flash_material := StandardMaterial3D.new()
+	flash_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flash_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	flash_material.albedo_color = Color(color.r, color.g, color.b, 0.85)
+	var core := MeshInstance3D.new()
+	core.name = "CoreFlash"
+	core.mesh = sphere
+	core.material_override = flash_material
+	core.scale = Vector3.ONE * power
+	effect.add_child(core)
+
+	var particles := CPUParticles3D.new()
+	particles.name = "Sparks"
+	particles.amount = 14
+	particles.lifetime = 0.32
+	particles.one_shot = true
+	particles.explosiveness = 1.0
+	particles.local_coords = false
+	particles.direction = Vector3.UP
+	particles.spread = 180.0
+	particles.gravity = Vector3(0.0, -9.0, 0.0)
+	particles.initial_velocity_min = 2.0 * power
+	particles.initial_velocity_max = 5.0 * power
+	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	particles.emission_sphere_radius = 0.12 * power
+	particles.scale_amount_min = 0.025
+	particles.scale_amount_max = 0.05
+	var particle_mesh := SphereMesh.new()
+	particle_mesh.radius = 0.035
+	particle_mesh.height = 0.07
+	particle_mesh.radial_segments = 8
+	particle_mesh.rings = 4
+	var particle_material := StandardMaterial3D.new()
+	particle_material.albedo_color = color
+	particle_material.emission_enabled = true
+	particle_material.emission = color
+	particle_material.emission_energy_multiplier = 2.0
+	particle_mesh.material = particle_material
+	particles.mesh = particle_mesh
+	effect.add_child(particles)
+	particles.emitting = true
+
+	var light := OmniLight3D.new()
+	light.name = "ImpactLight"
+	light.light_color = color
+	light.light_energy = 1.8
+	light.omni_range = 2.6
+	effect.add_child(light)
+
+	var tween := effect.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(core, "scale", Vector3.ONE * (power * 2.4), 0.16).set_trans(
+		Tween.TRANS_QUAD
+	).set_ease(Tween.EASE_OUT)
+	tween.tween_property(
+		flash_material,
+		"albedo_color",
+		Color(color.r, color.g, color.b, 0.0),
+		0.16
+	)
+	tween.tween_property(light, "light_energy", 0.0, 0.16)
+	tween.tween_interval(0.55)
+	tween.finished.connect(effect.queue_free)
+
+
+func _apply_camera_shake(strength: float) -> void:
+	if camera_shake_timer <= 0.0:
+		camera_shake_strength = strength
+	else:
+		camera_shake_strength = maxf(camera_shake_strength, strength)
+	camera_shake_timer = CAMERA_SHAKE_DURATION
+	camera_shake_elapsed = 0.0
+
+
+func _update_combat_feedback(delta: float) -> void:
+	for peer_id in player_visuals:
+		if not player_states.has(peer_id):
+			continue
+		var visuals: Dictionary = player_visuals[peer_id]
+		var state: Dictionary = player_states[peer_id]
+
+		var flash_timer := maxf(float(visuals.get("flash_timer", 0.0)) - delta, 0.0)
+		visuals.flash_timer = flash_timer
+		var flash_weight := flash_timer / HIT_FLASH_DURATION
+		var flash_material: StandardMaterial3D = visuals.flash_material
+		flash_material.albedo_color = Color(
+			1.0, 1.0, 1.0, 0.85 * pow(flash_weight, 1.25)
+		)
+
+		var recoil_timer := maxf(float(visuals.get("recoil_timer", 0.0)) - delta, 0.0)
+		visuals.recoil_timer = recoil_timer
+		var visual_root: Node3D = visuals.visual_root
+		if recoil_timer > 0.0:
+			var weight := recoil_timer / HIT_RECOIL_DURATION
+			var direction: Vector3 = visuals.recoil_direction
+			visual_root.position = (
+				Vector3(direction.x, 0.0, direction.z) * HIT_RECOIL_DISTANCE * weight
+			)
+			visual_root.rotation_degrees = Vector3(
+				direction.z * HIT_RECOIL_TILT_DEGREES * weight,
+				0.0,
+				-direction.x * HIT_RECOIL_TILT_DEGREES * weight
+			)
+		else:
+			visual_root.position = Vector3.ZERO
+			visual_root.rotation_degrees = Vector3.ZERO
+
+		var stun_timer := float(state.get("stun_timer", 0.0))
+		var knockup_timer := float(state.get("knockup_timer", 0.0))
+		var status_label: Label3D = visuals.status_label
+		var was_status_visible := status_label.visible
+		if stun_timer > 0.0 or knockup_timer > 0.0:
+			var lines := PackedStringArray()
+			if knockup_timer > 0.0:
+				lines.append("KNOCKED UP %.1fs" % knockup_timer)
+			if stun_timer > 0.0:
+				lines.append("STUNNED %.1fs" % stun_timer)
+			status_label.text = "\n".join(lines)
+			status_label.modulate = (
+				Color(1.0, 0.55, 0.2) if knockup_timer > 0.0 else Color(1.0, 0.86, 0.35)
+			)
+			status_label.visible = true
+		else:
+			status_label.visible = false
+		if status_label.visible != was_status_visible and net_log:
+			print("MATCH status_prompt peer=%d visible=%s text=%s" % [
+				int(peer_id),
+				str(status_label.visible),
+				status_label.text.replace("\n", " / ") if status_label.visible else ""
+			])
+
+
+func _reset_combat_feedback() -> void:
+	host_hitstop_timer = 0.0
+	client_hitstop_timer = 0.0
+	camera_shake_timer = 0.0
+	camera_shake_strength = 0.0
+	camera_shake_elapsed = 0.0
+	_clear_feedback_effects()
+	for peer_id in player_visuals:
+		var visuals: Dictionary = player_visuals[peer_id]
+		visuals.flash_timer = 0.0
+		visuals.recoil_timer = 0.0
+		var flash_material: StandardMaterial3D = visuals.flash_material
+		flash_material.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
+		var visual_root: Node3D = visuals.visual_root
+		if is_instance_valid(visual_root):
+			visual_root.position = Vector3.ZERO
+			visual_root.rotation = Vector3.ZERO
+		var status_label: Label3D = visuals.status_label
+		if is_instance_valid(status_label):
+			status_label.visible = false
+
+
+func _clear_feedback_effects() -> void:
+	if effects_root == null:
+		return
+	for effect in effects_root.get_children():
+		effect.queue_free()
+
+
+func _build_weapon_visual(parent: Node3D, attack_params: Dictionary) -> Dictionary:
 	var weapon_value: Variant = attack_params.get("weapon", {})
 	if not (weapon_value is Dictionary):
 		return {}
@@ -976,7 +1373,7 @@ func _build_weapon_visual(player: Node3D, attack_params: Dictionary) -> Dictiona
 	var pivot := Node3D.new()
 	pivot.name = "WeaponPivot"
 	pivot.add_child(sword)
-	player.add_child(pivot)
+	parent.add_child(pivot)
 	return {"pivot": pivot, "mesh": sword, "data": data}
 
 
@@ -1460,6 +1857,15 @@ func _host_apply_projectile_hit(projectile: Dictionary, target_id: int) -> void:
 			int(projectile.get("id", 0)), owner_id, target_id, damage, float(target_state.health)
 		]
 	)
+	var hit_direction: Vector3 = projectile.get("velocity", Vector3.ZERO)
+	hit_direction.y = 0.0
+	if (
+		hit_direction.length_squared() < 0.0001
+		and players.has(owner_id)
+		and players.has(target_id)
+	):
+		hit_direction = players[target_id].position - players[owner_id].position
+	_trigger_hit_feedback(target_id, owner_id, damage, hit_direction, "projectile")
 	if float(target_state.health) <= 0.0:
 		_host_round_over(owner_id, target_id)
 		return
@@ -2349,6 +2755,9 @@ func _host_try_hit_with_params(attacker_id: int, hit_params: Dictionary) -> void
 			attacker_id, target_id, damage, target_state.health, detail
 		])
 
+	var hit_direction := target.position - attacker.position
+	hit_direction.y = 0.0
+	_trigger_hit_feedback(target_id, attacker_id, damage, hit_direction, "melee")
 	if target_state.health <= 0.0:
 		_host_round_over(attacker_id, target_id)
 	else:
@@ -2652,6 +3061,20 @@ func _input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if role == "host":
+		if host_hitstop_timer > 0.0:
+			# Freeze the authoritative simulation briefly on a landed hit, but
+			# keep sending snapshots so clients see the damage without waiting
+			# for the hit-stop to end.
+			host_hitstop_timer = maxf(host_hitstop_timer - delta, 0.0)
+			if host_hitstop_timer <= 0.0 and net_log:
+				print("MATCH hitstop_end role=host t=%.3f" % [
+					Time.get_ticks_msec() / 1000.0
+				])
+			snapshot_accumulator += delta
+			if snapshot_accumulator >= SNAPSHOT_INTERVAL:
+				snapshot_accumulator = 0.0
+				_broadcast_snapshot()
+			return
 		if not round_over and not match_over:
 			var local_jump := jump_pressed
 			jump_pressed = false
@@ -2700,44 +3123,52 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if role == "client":
-		for peer_id in target_positions:
-			if players.has(peer_id):
-				var player: Node3D = players[peer_id]
-				player.position = player.position.lerp(
-					target_positions[peer_id],
-					minf(1.0, delta * INTERPOLATION_SPEED)
-				)
-				if target_rotations.has(peer_id):
-					player.rotation.y = lerp_angle(
-						player.rotation.y,
-						float(target_rotations[peer_id]),
+		var was_in_hitstop := client_hitstop_timer > 0.0
+		client_hitstop_timer = maxf(client_hitstop_timer - delta, 0.0)
+		if was_in_hitstop and client_hitstop_timer <= 0.0 and net_log:
+			print("MATCH hitstop_end role=client t=%.3f" % [
+				Time.get_ticks_msec() / 1000.0
+			])
+		if client_hitstop_timer <= 0.0:
+			for peer_id in target_positions:
+				if players.has(peer_id):
+					var player: Node3D = players[peer_id]
+					player.position = player.position.lerp(
+						target_positions[peer_id],
 						minf(1.0, delta * INTERPOLATION_SPEED)
 					)
-		for peer_id in player_states:
-			var state: Dictionary = player_states[peer_id]
-			var attack: Dictionary = state.attack
-			if (
-				(
-					str(attack.get("mode", "")) == "blade_combo"
-					or str(attack.get("mode", "")) == "staff_cast"
-				)
-				and str(attack.get("phase", "idle")) != "idle"
-			):
-				attack.phase_elapsed = minf(
-					float(attack.phase_elapsed) + delta,
-					float(attack.phase_duration)
-				)
-		for projectile_id in remote_projectiles:
-			var projectile: Dictionary = remote_projectiles[projectile_id]
-			var position: Vector3 = projectile.get("position", Vector3.ZERO)
-			var velocity: Vector3 = projectile.get("velocity", Vector3.ZERO)
-			projectile.position = position + velocity * delta
+					if target_rotations.has(peer_id):
+						player.rotation.y = lerp_angle(
+							player.rotation.y,
+							float(target_rotations[peer_id]),
+							minf(1.0, delta * INTERPOLATION_SPEED)
+						)
+			for peer_id in player_states:
+				var state: Dictionary = player_states[peer_id]
+				var attack: Dictionary = state.attack
+				if (
+					(
+						str(attack.get("mode", "")) == "blade_combo"
+						or str(attack.get("mode", "")) == "staff_cast"
+					)
+					and str(attack.get("phase", "idle")) != "idle"
+				):
+					attack.phase_elapsed = minf(
+						float(attack.phase_elapsed) + delta,
+						float(attack.phase_duration)
+					)
+			for projectile_id in remote_projectiles:
+				var projectile: Dictionary = remote_projectiles[projectile_id]
+				var position: Vector3 = projectile.get("position", Vector3.ZERO)
+				var velocity: Vector3 = projectile.get("velocity", Vector3.ZERO)
+				projectile.position = position + velocity * delta
 
 	for peer_id in player_visuals:
 		_update_weapon_visual(peer_id)
 
+	_update_combat_feedback(delta)
 	_sync_projectile_visuals()
-	_update_camera()
+	_update_camera(delta)
 
 	if auto_duel and (role == "host" or role == "client"):
 		auto_duel_attack_accum += delta
@@ -2757,8 +3188,9 @@ func _process(delta: float) -> void:
 		if elapsed >= auto_quit_after:
 			auto_quit_after = -1.0
 			print("AUTO_QUIT role=%s local_id=%d players=%d" % [role, local_id, players.size()])
+			_stop_hit_sounds()
 			network.leave()
-			get_tree().quit()
+			_finish_auto_quit()
 			return
 
 	if net_log:
@@ -2783,9 +3215,10 @@ func _toggle_mouse_capture() -> void:
 		_set_mouse_captured(true)
 
 
-func _update_camera() -> void:
+func _update_camera(delta: float) -> void:
 	if camera == null:
 		return
+	camera_shake_timer = maxf(camera_shake_timer - delta, 0.0)
 	if (role == "host" or role == "client") and players.has(local_id) and player_states.has(local_id):
 		var player: Node3D = players[local_id]
 		var state: Dictionary = player_states[local_id]
@@ -2799,6 +3232,16 @@ func _update_camera() -> void:
 		)
 		camera.global_position = target + offset
 		camera.look_at(target, Vector3.UP)
+		if camera_shake_timer > 0.0:
+			camera_shake_elapsed += delta
+			var weight := camera_shake_timer / CAMERA_SHAKE_DURATION
+			var amount := camera_shake_strength * weight
+			var right := camera.global_transform.basis.x
+			var up := camera.global_transform.basis.y
+			camera.global_position += (
+				right * (sin(camera_shake_elapsed * 163.0) * amount)
+				+ up * (sin(camera_shake_elapsed * 211.0) * amount * 0.6)
+			)
 	else:
 		camera.global_position = Vector3(0.0, 6.0, 11.0)
 		camera.look_at(Vector3(0.0, 0.8, 0.0), Vector3.UP)
