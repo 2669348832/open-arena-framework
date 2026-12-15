@@ -1,0 +1,24 @@
+# Godot 4
+.godot/
+.import/
+*.translation
+export_presets.cfg
+export.cfg
+
+# Builds
+build/
+builds/
+*.exe
+*.pck
+*.zip
+*.7z
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.code-workspace
