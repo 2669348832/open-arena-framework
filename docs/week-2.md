@@ -13,7 +13,7 @@ Assumption: Week 1 network spike is accepted. Details of the implementation are 
 - [x] Health, HUD health bars, score, round display
 - [x] First-to-two round loop with reset
 - [x] Match-over state and R-to-rematch request
-- [x] Automated auto-duel smoke test on loopback
+- [x] Automated auto-duel smoke test on loopback, including a remote rematch reset
 - [ ] Two-machine LAN combat test
 - [ ] Human playtest: is the basic loop readable and fair
 

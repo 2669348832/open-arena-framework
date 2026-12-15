@@ -56,11 +56,13 @@ Both processes run toward each other and attack automatically:
 
 ```text
 # Host
-godot --path . -- --host --port=7780 --auto-duel --auto-quit=25 --net-log
+godot --path . -- --host --port=7780 --auto-duel --auto-quit=40 --net-log
 
 # Client
-godot --path . -- --join=127.0.0.1 --port=7780 --auto-duel --auto-quit=22 --net-log
+godot --path . -- --join=127.0.0.1 --port=7780 --auto-duel --auto-quit=38 --net-log
 ```
+
+To test the client's rematch request after a match ends, add `--auto-rematch` to the client. The host should reset round 1 and score 0-0.
 
 ## Smoke-test evidence (2026-12-15)
 
@@ -72,6 +74,7 @@ Two headless processes over loopback:
 - Round 2 reset health and positions.
 - The match ended at `Host 0 - 2 Client`.
 - Client snapshots showed the same health, round, and score transitions as the host.
+- With `--auto-rematch` on the client, the host reset to round 1 and score 0-0 after the match ended.
 - No script or RPC errors were printed.
 
 ## Next step

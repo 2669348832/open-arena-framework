@@ -64,6 +64,8 @@ var has_test_input: bool = false
 var test_protocol: int = -1
 var test_version: String = ""
 var auto_duel: bool = false
+var auto_rematch: bool = false
+var auto_rematch_sent: bool = false
 var auto_duel_attack_accum: float = 0.0
 var net_log: bool = false
 var elapsed: float = 0.0
@@ -116,6 +118,8 @@ func _parse_command_line() -> void:
 			test_version = arg.substr("--test-version=".length())
 		elif arg == "--auto-duel":
 			auto_duel = true
+		elif arg == "--auto-rematch":
+			auto_rematch = true
 		elif arg == "--net-log":
 			net_log = true
 
@@ -1041,6 +1045,13 @@ func _process(delta: float) -> void:
 		if auto_duel_attack_accum >= AUTO_DUEL_ATTACK_INTERVAL:
 			auto_duel_attack_accum = 0.0
 			_request_attack()
+
+	if auto_rematch and role == "client":
+		if match_over and not auto_rematch_sent:
+			auto_rematch_sent = true
+			_request_rematch()
+		elif not match_over:
+			auto_rematch_sent = false
 
 	if auto_quit_after > 0.0:
 		elapsed += delta
