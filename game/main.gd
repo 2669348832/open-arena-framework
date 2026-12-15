@@ -17,6 +17,7 @@ const DEFAULT_HEIGHT := 1.8
 const JUMP_HEIGHT_RATIO := 0.5
 const GRAVITY := 20.0
 const GROUND_Y := 0.0
+const BODY_RADIUS := 0.4
 
 const CAMERA_DISTANCE := 5.8
 const CAMERA_PITCH_MIN := -0.15
@@ -25,7 +26,7 @@ const CAMERA_PITCH_DEFAULT := 0.35
 const MOUSE_SENSITIVITY := 0.0025
 
 const CHARACTER_HOST := "blue_warrior"
-const CHARACTER_CLIENT := "placeholder_warden"
+const CHARACTER_CLIENT := "red_mage"
 
 const HOST_COLOR := Color(0.30, 0.55, 1.0)
 const CLIENT_COLOR := Color(1.0, 0.35, 0.30)
@@ -50,6 +51,11 @@ var local_attack_queued: bool = false
 var remote_attack_queued: bool = false
 var snapshot_accumulator: float = 0.0
 var player_root: Node3D
+var projectiles_root: Node3D
+var host_projectiles: Dictionary = {}
+var remote_projectiles: Dictionary = {}
+var projectile_visuals: Dictionary = {}
+var next_projectile_id: int = 1
 var camera: Camera3D
 var camera_yaw: float = 0.0
 var camera_pitch: float = CAMERA_PITCH_DEFAULT
@@ -92,6 +98,7 @@ var test_crouch: bool = false
 var test_tuck: bool = false
 var test_tuck_cancel: bool = false
 var blue_test_scenario: String = ""
+var red_test_scenario: String = ""
 var net_log: bool = false
 var elapsed: float = 0.0
 var log_accumulator: float = 0.0
@@ -157,6 +164,8 @@ func _parse_command_line() -> void:
 			test_tuck_cancel = true
 		elif arg.begins_with("--test-blue="):
 			blue_test_scenario = arg.substr("--test-blue=".length())
+		elif arg.begins_with("--test-red="):
+			red_test_scenario = arg.substr("--test-red=".length())
 		elif arg == "--net-log":
 			net_log = true
 
@@ -212,6 +221,10 @@ func _setup_arena() -> void:
 	player_root = Node3D.new()
 	player_root.name = "Players"
 	add_child(player_root)
+
+	projectiles_root = Node3D.new()
+	projectiles_root.name = "Projectiles"
+	add_child(projectiles_root)
 
 
 func _make_spawn_pad(pad_name: String, pad_position: Vector3, color: Color) -> MeshInstance3D:
@@ -310,7 +323,7 @@ func _setup_ui() -> void:
 	content.add_child(status_label)
 
 	var help_label := Label.new()
-	help_label.text = "WASD move. Mouse look. LMB attack. SPACE jump (half height). SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue sword: LMB chains three ground slashes; LMB while tucked in the air spins. Normal ground attacks are blocked while airborne."
+	help_label.text = "WASD move. Mouse look. LMB attack. SPACE jump (half height). SHIFT toggles crouch on ground / leg tuck in air. R rematch. ESC releases the mouse.\nBlue sword: LMB chains three ground slashes; LMB while tucked in the air spins and reflects projectiles. Normal ground attacks are blocked while airborne.\nRed mage: LMB raises the staff and fires an orb; SPACE during the 0.5s post-cast window dashes backward."
 	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_label.add_theme_font_size_override("font_size", 11)
 	help_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.86))
@@ -481,6 +494,8 @@ func _on_client_ready(assigned_id: int) -> void:
 	get_viewport().gui_release_focus()
 	_update_match_ui()
 	_update_controls()
+	if not red_test_scenario.is_empty():
+		_run_red_test(red_test_scenario)
 
 
 func _on_peer_joined(peer_id: int) -> void:
@@ -590,6 +605,18 @@ func _on_remote_state_received(snapshot: Dictionary) -> void:
 			state.max_health = float(info.get("max_health", state.max_health))
 			state.score = int(info.get("score", 0))
 			_apply_remote_attack_animation(peer_id, info.get("attack_anim", {}))
+			var was_stunned := float(state.get("stun_timer", 0.0)) > 0.0
+			var was_knocked := float(state.get("knockup_timer", 0.0)) > 0.0
+			state.stun_timer = float(info.get("stun_timer", 0.0))
+			state.knockup_timer = float(info.get("knockup_timer", 0.0))
+			if (
+				net_log
+				and (state.stun_timer > 0.0 and not was_stunned
+					or state.knockup_timer > 0.0 and not was_knocked)
+			):
+				print("MATCH remote status peer=%d stun=%.2f knockup=%.2f" % [
+					peer_id, float(state.stun_timer), float(state.knockup_timer)
+				])
 			var crouching := bool(info.get("crouching", false))
 			var tucking := bool(info.get("tucking", false))
 			var airborne := bool(info.get("airborne", false))
@@ -603,6 +630,7 @@ func _on_remote_state_received(snapshot: Dictionary) -> void:
 				state.on_ground = not airborne
 				_update_player_visual(peer_id)
 
+	_apply_remote_projectiles(snapshot.get("projectiles", []))
 	_update_match_ui()
 
 
@@ -680,6 +708,7 @@ func _host_reset_match_fields() -> void:
 
 
 func _host_reset_round_state() -> void:
+	_clear_projectiles()
 	for peer_id in player_states:
 		var state: Dictionary = player_states[peer_id]
 		state.health = state.max_health
@@ -689,6 +718,12 @@ func _host_reset_round_state() -> void:
 		state.current_height = state.standing_height
 		state.vertical_velocity = 0.0
 		state.on_ground = true
+		state.stun_timer = 0.0
+		state.knockup_timer = 0.0
+		state.knockup_elapsed = 0.0
+		state.knockup_duration = 0.0
+		state.knockup_start_y = 0.0
+		state.knockup_launch_velocity = 0.0
 		if players.has(peer_id):
 			var node: Node3D = players[peer_id]
 			node.position = _spawn_position(peer_id)
@@ -717,6 +752,24 @@ func _make_attack_state(character: Dictionary) -> Dictionary:
 			"cooldown_duration": maxf(float(skill.get("cooldown", 0.0)), 0.0),
 			"did_hit": false,
 			"input_buffered": false,
+			"params": params,
+			"skill": skill,
+			"module": module
+		}
+	if kind == "staff_cast":
+		return {
+			"mode": "staff_cast",
+			"action": "idle",
+			"stage": 0,
+			"phase": "idle",
+			"timer": 0.0,
+			"phase_elapsed": 0.0,
+			"phase_duration": 0.0,
+			"cooldown": 0.0,
+			"cooldown_duration": maxf(float(skill.get("cooldown", 0.0)), 0.0),
+			"did_hit": false,
+			"followup_buffered": false,
+			"fired": false,
 			"params": params,
 			"skill": skill,
 			"module": module
@@ -767,7 +820,7 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	material.roughness = 0.8
 
 	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.4
+	capsule.radius = BODY_RADIUS
 	capsule.height = standing_height
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.mesh = capsule
@@ -830,6 +883,12 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 		"tucking": false,
 		"vertical_velocity": 0.0,
 		"on_ground": true,
+		"stun_timer": 0.0,
+		"knockup_timer": 0.0,
+		"knockup_elapsed": 0.0,
+		"knockup_duration": 0.0,
+		"knockup_start_y": 0.0,
+		"knockup_launch_velocity": 0.0,
 		"score": 0,
 		"attack": attack_state
 	}
@@ -909,7 +968,10 @@ func _build_weapon_visual(player: Node3D, attack_params: Dictionary) -> Dictiona
 	sword.name = "Sword"
 	sword.mesh = mesh
 	sword.material_override = material
-	sword.position = Vector3(0.0, 0.0, -length * 0.5)
+	if str(data.get("pivot", "base")) == "center":
+		sword.position = Vector3.ZERO
+	else:
+		sword.position = Vector3(0.0, 0.0, -length * 0.5)
 
 	var pivot := Node3D.new()
 	pivot.name = "WeaponPivot"
@@ -936,15 +998,18 @@ func _update_weapon_visual(peer_id: int) -> void:
 	var pose := idle_pose
 	var grip_radius := maxf(float(weapon.get("attack_grip_radius", 0.0)), 0.0)
 
-	if str(attack.get("mode", "")) == "blade_combo":
-		var phase := str(attack.get("phase", "idle"))
-		var action := str(attack.get("action", "idle"))
-		if phase != "idle" and action != "idle":
-			var duration := float(attack.get("phase_duration", 0.0))
-			var progress := 1.0
-			if duration > 0.0:
-				progress = clampf(float(attack.get("phase_elapsed", 0.0)) / duration, 0.0, 1.0)
+	var mode := str(attack.get("mode", ""))
+	var phase := str(attack.get("phase", "idle"))
+	var action := str(attack.get("action", "idle"))
+	if (mode == "blade_combo" or mode == "staff_cast") and phase != "idle" and action != "idle":
+		var duration := float(attack.get("phase_duration", 0.0))
+		var progress := 1.0
+		if duration > 0.0:
+			progress = clampf(float(attack.get("phase_elapsed", 0.0)) / duration, 0.0, 1.0)
+		if mode == "blade_combo":
 			pose = _weapon_attack_pose(state, attack, progress, idle_pose, grip_radius)
+		elif mode == "staff_cast":
+			pose = _staff_attack_pose(attack, progress, idle_pose)
 
 	var position: Vector3 = pose.get("position", Vector3.ZERO)
 	var azimuth := deg_to_rad(float(pose.get("azimuth", 0.0)))
@@ -963,6 +1028,15 @@ func _weapon_idle_pose(state: Dictionary, weapon: Dictionary) -> Dictionary:
 	if idle_value is Dictionary:
 		idle = idle_value
 	var hand_position := Vector3(0.44 * side, bottom + height * 0.58, 0.0)
+	var position_value: Variant = idle.get("position", null)
+	if position_value is Array:
+		var position_array: Array = position_value
+		if position_array.size() >= 3:
+			hand_position = Vector3(
+				float(position_array[0]),
+				float(position_array[1]),
+				float(position_array[2])
+			)
 	return {
 		"position": hand_position,
 		"azimuth": float(idle.get("azimuth_degrees", 70.0)),
@@ -1104,6 +1178,56 @@ func _weapon_attack_pose(
 	return idle_pose
 
 
+func _staff_cast_config(attack: Dictionary) -> Dictionary:
+	var params_value: Variant = attack.get("params", {})
+	if not (params_value is Dictionary):
+		return {}
+	var params: Dictionary = params_value
+	var cast_value: Variant = params.get("cast", {})
+	if cast_value is Dictionary:
+		return cast_value as Dictionary
+	return {}
+
+
+func _staff_followup_config(attack: Dictionary) -> Dictionary:
+	var params_value: Variant = attack.get("params", {})
+	if not (params_value is Dictionary):
+		return {}
+	var params: Dictionary = params_value
+	var followup_value: Variant = params.get("followup", {})
+	if followup_value is Dictionary:
+		return followup_value as Dictionary
+	return {}
+
+
+func _staff_attack_pose(
+	attack: Dictionary,
+	progress: float,
+	idle_pose: Dictionary
+) -> Dictionary:
+	var cast := _staff_cast_config(attack)
+	if cast.is_empty():
+		return idle_pose
+	var raise_amount := maxf(float(cast.get("raise", 0.0)), 0.0)
+	var raised_pose := idle_pose.duplicate()
+	var idle_position: Vector3 = idle_pose.get("position", Vector3.ZERO)
+	raised_pose["position"] = idle_position + Vector3(0.0, raise_amount, 0.0)
+	var eased := smoothstep(0.0, 1.0, clampf(progress, 0.0, 1.0))
+	var action := str(attack.get("action", "idle"))
+	var phase := str(attack.get("phase", "idle"))
+
+	if action == "cast":
+		if phase == "startup":
+			return _weapon_blend_pose(idle_pose, raised_pose, eased)
+		if phase == "active" or phase == "hold":
+			return raised_pose
+		if phase == "lower":
+			return _weapon_blend_pose(raised_pose, idle_pose, eased)
+	elif action == "dash":
+		return _weapon_blend_pose(raised_pose, idle_pose, eased)
+	return idle_pose
+
+
 func _remove_player(peer_id: int) -> void:
 	if not players.has(peer_id):
 		return
@@ -1125,6 +1249,334 @@ func _clear_players() -> void:
 	player_visuals.clear()
 	target_positions.clear()
 	target_rotations.clear()
+	_clear_projectiles()
+
+
+func _staff_projectile_config(attack: Dictionary) -> Dictionary:
+	var cast := _staff_cast_config(attack)
+	var projectile_value: Variant = cast.get("projectile", {})
+	if projectile_value is Dictionary:
+		return projectile_value as Dictionary
+	return {}
+
+
+func _staff_weapon_local_position(attack: Dictionary) -> Vector3:
+	var params_value: Variant = attack.get("params", {})
+	if params_value is Dictionary:
+		var params: Dictionary = params_value
+		var weapon_value: Variant = params.get("weapon", {})
+		if weapon_value is Dictionary:
+			var weapon: Dictionary = weapon_value
+			var idle_value: Variant = weapon.get("idle", {})
+			if idle_value is Dictionary:
+				var idle: Dictionary = idle_value
+				var position_value: Variant = idle.get("position", null)
+				if position_value is Array:
+					var position_array: Array = position_value
+					if position_array.size() >= 3:
+						return Vector3(
+							float(position_array[0]),
+							float(position_array[1]),
+							float(position_array[2])
+						)
+	return Vector3(0.0, 0.5, 0.0)
+
+
+func _projectile_color(color_value: Variant, fallback: Color) -> Color:
+	if color_value is Color:
+		return color_value as Color
+	if color_value is Array:
+		var channels: Array = color_value
+		if channels.size() >= 3:
+			return Color(float(channels[0]), float(channels[1]), float(channels[2]))
+	return fallback
+
+
+func _projectile_log(message: String) -> void:
+	if net_log:
+		print("PROJECTILE t=%.3f %s" % [Time.get_ticks_msec() / 1000.0, message])
+
+
+func _host_spawn_staff_projectile(peer_id: int, attack: Dictionary) -> void:
+	if not players.has(peer_id) or not player_states.has(peer_id):
+		return
+	var projectile_config := _staff_projectile_config(attack)
+	if projectile_config.is_empty():
+		return
+	var player: Node3D = players[peer_id]
+	var cast := _staff_cast_config(attack)
+	var local_origin := _staff_weapon_local_position(attack)
+	var origin_height := local_origin.y + float(cast.get("raise", 0.0))
+	local_origin.y = origin_height
+	var facing := Vector3(-sin(player.rotation.y), 0.0, -cos(player.rotation.y))
+	var origin := player.position + player.basis * local_origin + facing * 0.2
+	var speed := maxf(float(projectile_config.get("speed", 14.0)), 0.01)
+	var radius := maxf(float(projectile_config.get("radius", 0.12)), 0.01)
+	var lifetime := maxf(float(projectile_config.get("lifetime", 2.0)), 0.05)
+	var on_hit_value: Variant = projectile_config.get("on_hit", {})
+	var on_hit: Dictionary = {}
+	if on_hit_value is Dictionary:
+		on_hit = on_hit_value
+	var projectile_id := next_projectile_id
+	next_projectile_id += 1
+	host_projectiles[projectile_id] = {
+		"id": projectile_id,
+		"owner": peer_id,
+		"position": origin,
+		"velocity": facing * speed,
+		"radius": radius,
+		"age": 0.0,
+		"lifetime": lifetime,
+		"damage": float(projectile_config.get("damage", 0.0)),
+		"on_hit": on_hit.duplicate(true),
+		"color": _projectile_color(
+			projectile_config.get("color", null),
+			Color(1.0, 0.35, 0.12)
+		),
+		"emission_energy": maxf(float(projectile_config.get("emission_energy", 0.0)), 0.0)
+	}
+	_projectile_log("spawn id=%d owner=%d height=%.2f speed=%.1f" % [
+		projectile_id, peer_id, origin_height, speed
+	])
+
+
+func _host_update_projectiles(delta: float) -> void:
+	if round_over or match_over:
+		if not host_projectiles.is_empty():
+			_clear_projectiles()
+		return
+	if host_projectiles.is_empty():
+		return
+
+	var remove_ids: Array = []
+	for projectile_id in host_projectiles.keys():
+		if not host_projectiles.has(projectile_id):
+			continue
+		var projectile: Dictionary = host_projectiles[projectile_id]
+		var position: Vector3 = projectile.get("position", Vector3.ZERO)
+		var velocity: Vector3 = projectile.get("velocity", Vector3.ZERO)
+		position += velocity * delta
+		projectile.position = position
+		projectile.age = float(projectile.get("age", 0.0)) + delta
+
+		var radius := float(projectile.get("radius", 0.12))
+		var expired := float(projectile.age) >= float(projectile.get("lifetime", 2.0))
+		var out_of_bounds := (
+			absf(position.x) > ARENA_HALF_EXTENT + radius
+			or absf(position.z) > ARENA_HALF_EXTENT + radius
+			or position.y < -1.0
+			or position.y > 20.0
+		)
+		if expired or out_of_bounds:
+			remove_ids.append(projectile_id)
+			continue
+
+		_host_try_reflect_projectile(projectile)
+		var owner_id := int(projectile.get("owner", 0))
+		var target_id := _opponent_of(owner_id)
+		if target_id != 0 and _projectile_hits_player(projectile, target_id):
+			remove_ids.append(projectile_id)
+			_host_apply_projectile_hit(projectile, target_id)
+			if round_over or match_over:
+				break
+
+	if round_over or match_over:
+		return
+	for projectile_id in remove_ids:
+		host_projectiles.erase(projectile_id)
+
+
+func _host_try_reflect_projectile(projectile: Dictionary) -> bool:
+	var owner_id := int(projectile.get("owner", 0))
+	for peer_id in player_states:
+		if int(peer_id) == owner_id or not players.has(peer_id):
+			continue
+		var state: Dictionary = player_states[peer_id]
+		if float(state.get("health", 0.0)) <= 0.0:
+			continue
+		if float(state.get("stun_timer", 0.0)) > 0.0 or float(state.get("knockup_timer", 0.0)) > 0.0:
+			continue
+		var attack: Dictionary = state.attack
+		if (
+			str(attack.get("mode", "")) != "blade_combo"
+			or str(attack.get("action", "")) != "aerial"
+			or str(attack.get("phase", "")) != "active"
+		):
+			continue
+		var aerial := _blade_aerial_config(attack)
+		var reflect_radius := float(aerial.get("reflect_radius", 0.0))
+		if reflect_radius <= 0.0:
+			continue
+		var player: Node3D = players[peer_id]
+		var center := player.position + Vector3(
+			0.0, float(state.get("standing_height", DEFAULT_HEIGHT)) * 0.5, 0.0
+		)
+		var projectile_position: Vector3 = projectile.get("position", Vector3.ZERO)
+		var reach := reflect_radius + float(projectile.get("radius", 0.0))
+		if projectile_position.distance_to(center) <= reach:
+			projectile.owner = peer_id
+			var velocity: Vector3 = projectile.get("velocity", Vector3.ZERO)
+			projectile.velocity = -velocity
+			projectile.age = 0.0
+			_projectile_log("reflect id=%d by=%d" % [int(projectile.get("id", 0)), int(peer_id)])
+			return true
+	return false
+
+
+func _projectile_hits_player(projectile: Dictionary, target_id: int) -> bool:
+	if not player_states.has(target_id) or not players.has(target_id):
+		return false
+	var state: Dictionary = player_states[target_id]
+	if float(state.get("health", 0.0)) <= 0.0:
+		return false
+	var target: Node3D = players[target_id]
+	var body_bottom := float(state.get("body_bottom", 0.0))
+	var body_top := float(state.get("body_top", float(state.get("standing_height", DEFAULT_HEIGHT))))
+	var segment_bottom := body_bottom + BODY_RADIUS
+	var segment_top := body_top - BODY_RADIUS
+	if segment_top < segment_bottom:
+		segment_bottom = (body_bottom + body_top) * 0.5
+		segment_top = segment_bottom
+	var world_bottom := float(target.position.y) + segment_bottom
+	var world_top := float(target.position.y) + segment_top
+	var projectile_position: Vector3 = projectile.get("position", Vector3.ZERO)
+	var closest := Vector3(
+		target.position.x,
+		clampf(projectile_position.y, world_bottom, world_top),
+		target.position.z
+	)
+	return projectile_position.distance_to(closest) <= BODY_RADIUS + float(projectile.get("radius", 0.0))
+
+
+func _host_apply_projectile_hit(projectile: Dictionary, target_id: int) -> void:
+	var owner_id := int(projectile.get("owner", 0))
+	if not player_states.has(owner_id) or not player_states.has(target_id):
+		return
+	var target_state: Dictionary = player_states[target_id]
+	var damage := float(projectile.get("damage", 0.0))
+	target_state.health = maxf(0.0, float(target_state.health) - damage)
+	_projectile_log(
+		"hit id=%d owner=%d target=%d damage=%.1f target_hp=%.1f" % [
+			int(projectile.get("id", 0)), owner_id, target_id, damage, float(target_state.health)
+		]
+	)
+	if float(target_state.health) <= 0.0:
+		_host_round_over(owner_id, target_id)
+		return
+	var on_hit_value: Variant = projectile.get("on_hit", {})
+	if on_hit_value is Dictionary:
+		var on_hit: Dictionary = on_hit_value
+		_host_apply_status(
+			target_id,
+			str(on_hit.get("status", "")),
+			float(on_hit.get("duration", 0.0))
+		)
+
+
+func _projectile_snapshot() -> Array:
+	var payload: Array = []
+	for projectile_id in host_projectiles:
+		var projectile: Dictionary = host_projectiles[projectile_id]
+		payload.append({
+			"id": int(projectile_id),
+			"owner": int(projectile.get("owner", 0)),
+			"position": projectile.get("position", Vector3.ZERO),
+			"velocity": projectile.get("velocity", Vector3.ZERO),
+			"radius": float(projectile.get("radius", 0.12))
+		})
+	return payload
+
+
+func _apply_remote_projectiles(entries_value: Variant) -> void:
+	var previous_count := remote_projectiles.size()
+	remote_projectiles.clear()
+	if entries_value is Array:
+		var entries: Array = entries_value
+		for entry_value in entries:
+			if not (entry_value is Dictionary):
+				continue
+			var entry: Dictionary = entry_value
+			var projectile_id := int(entry.get("id", -1))
+			if projectile_id < 0:
+				continue
+			remote_projectiles[projectile_id] = {
+				"id": projectile_id,
+				"owner": int(entry.get("owner", 0)),
+				"position": entry.get("position", Vector3.ZERO),
+				"velocity": entry.get("velocity", Vector3.ZERO),
+				"radius": float(entry.get("radius", 0.12)),
+				"color": Color(1.0, 0.35, 0.12),
+				"emission_energy": 2.0
+			}
+	if net_log and remote_projectiles.size() != previous_count:
+		print("MATCH remote projectiles=%d" % remote_projectiles.size())
+
+
+func _sync_projectile_visuals() -> void:
+	if projectiles_root == null:
+		return
+	var source: Dictionary = {}
+	if role == "host":
+		source = host_projectiles
+	elif role == "client":
+		source = remote_projectiles
+	var active_ids := {}
+	for projectile_id in source:
+		active_ids[int(projectile_id)] = true
+		var projectile: Dictionary = source[projectile_id]
+		var visual_value: Variant = projectile_visuals.get(int(projectile_id))
+		if visual_value == null:
+			visual_value = _create_projectile_visual(projectile)
+			projectile_visuals[int(projectile_id)] = visual_value
+		var visual: Node3D = visual_value
+		visual.position = projectile.get("position", Vector3.ZERO)
+	for projectile_id in projectile_visuals.keys():
+		if not active_ids.has(int(projectile_id)):
+			var visual: Node3D = projectile_visuals[projectile_id]
+			visual.queue_free()
+			projectile_visuals.erase(projectile_id)
+
+
+func _create_projectile_visual(projectile: Dictionary) -> MeshInstance3D:
+	var radius := maxf(float(projectile.get("radius", 0.12)), 0.01)
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	sphere.radial_segments = 24
+	sphere.rings = 12
+
+	var color: Color = _projectile_color(
+		projectile.get("color", null), Color(1.0, 0.35, 0.12)
+	)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	var emission_energy := float(projectile.get("emission_energy", 0.0))
+	if emission_energy > 0.0:
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = emission_energy
+	material.roughness = 0.25
+
+	var instance := MeshInstance3D.new()
+	instance.name = "Projectile_%d" % int(projectile.get("id", 0))
+	instance.mesh = sphere
+	instance.material_override = material
+	instance.position = projectile.get("position", Vector3.ZERO)
+	projectiles_root.add_child(instance)
+	return instance
+
+
+func _clear_projectile_visuals() -> void:
+	for projectile_id in projectile_visuals.keys():
+		var visual: Node3D = projectile_visuals[projectile_id]
+		visual.queue_free()
+	projectile_visuals.clear()
+
+
+func _clear_projectiles() -> void:
+	host_projectiles.clear()
+	remote_projectiles.clear()
+	_clear_projectile_visuals()
 
 
 func _get_local_world_move() -> Vector2:
@@ -1189,6 +1641,13 @@ func _opponent_of(peer_id: int) -> int:
 	return 0
 
 
+func _is_player_dashing(attack: Dictionary) -> bool:
+	return (
+		str(attack.get("mode", "")) == "staff_cast"
+		and str(attack.get("phase", "")) == "dash"
+	)
+
+
 func _host_apply_input(
 	peer_id: int,
 	movement: Vector2,
@@ -1200,46 +1659,91 @@ func _host_apply_input(
 	if not players.has(peer_id) or not player_states.has(peer_id):
 		return
 	var state: Dictionary = player_states[peer_id]
-	if state.health <= 0.0:
+	if float(state.health) <= 0.0:
 		return
 	var player: Node3D = players[peer_id]
+	var attack: Dictionary = state.attack
 
 	var was_airborne := not bool(state.on_ground)
 	var was_crouching := bool(state.crouching)
 	var was_tucking := bool(state.tucking)
+	var was_stunned := float(state.get("stun_timer", 0.0)) > 0.0
+	var was_knocked := float(state.get("knockup_timer", 0.0)) > 0.0
+	var disabled := was_stunned or was_knocked
+	var dashing := _is_player_dashing(attack)
 
-	player.rotation.y = yaw
-
-	if jump_requested and bool(state.on_ground):
-		var jump_height := float(state.standing_height) * JUMP_HEIGHT_RATIO
-		state.vertical_velocity = sqrt(2.0 * GRAVITY * jump_height)
-		state.on_ground = false
+	if disabled:
 		state.crouching = false
 		state.tucking = false
-		var attack: Dictionary = state.attack
-		if (
-			str(attack.get("mode", "")) == "blade_combo"
-			and str(attack.get("action", "idle")) == "ground"
-		):
-			_host_cancel_attack(state, "jump")
-		if net_log:
-			print("MATCH jump peer=%d height=%.2f" % [peer_id, jump_height])
-
-	# Shift is a toggle. On the ground it toggles crouch; in the air it toggles
-	# the leg tuck. It is never a crouch while airborne.
-	if stance_toggle_requested:
-		if bool(state.on_ground):
-			state.crouching = not bool(state.crouching)
-			state.tucking = false
-		else:
-			state.tucking = not bool(state.tucking)
+		if str(attack.get("phase", "idle")) != "idle":
+			_host_cancel_attack(state, "status")
+		dashing = false
+	elif dashing:
+		# The short backstep owns the character's movement and facing.
+		pass
+	else:
+		player.rotation.y = yaw
+		var jump_consumed := false
+		if jump_requested:
+			jump_consumed = _host_mage_consume_jump(peer_id, state, attack)
+			dashing = _is_player_dashing(attack)
+		if jump_requested and not jump_consumed and not dashing and bool(state.on_ground):
+			var jump_height := float(state.standing_height) * JUMP_HEIGHT_RATIO
+			state.vertical_velocity = sqrt(2.0 * GRAVITY * jump_height)
+			state.on_ground = false
 			state.crouching = false
-		if net_log:
-			print("MATCH stance peer=%d grounded=%s crouch=%s tuck=%s" % [
-				peer_id, str(state.on_ground), str(state.crouching), str(state.tucking)
-			])
+			state.tucking = false
+			if (
+				str(attack.get("mode", "")) == "blade_combo"
+				and str(attack.get("action", "idle")) == "ground"
+			):
+				_host_cancel_attack(state, "jump")
+			if net_log:
+				print("MATCH jump peer=%d height=%.2f" % [peer_id, jump_height])
 
-	if not bool(state.on_ground):
+		# Shift is a toggle. On the ground it toggles crouch; in the air it toggles
+		# the leg tuck. It is never a crouch while airborne.
+		if stance_toggle_requested and not dashing:
+			if bool(state.on_ground):
+				state.crouching = not bool(state.crouching)
+				state.tucking = false
+			else:
+				state.tucking = not bool(state.tucking)
+				state.crouching = false
+			if net_log:
+				print("MATCH stance peer=%d grounded=%s crouch=%s tuck=%s" % [
+					peer_id, str(state.on_ground), str(state.crouching), str(state.tucking)
+				])
+
+	if was_knocked:
+		var duration := maxf(float(state.get("knockup_duration", 0.0)), 0.001)
+		var elapsed := minf(float(state.get("knockup_elapsed", 0.0)) + delta, duration)
+		var height := (
+			float(state.get("knockup_start_y", 0.0))
+			+ float(state.get("knockup_launch_velocity", 0.0)) * elapsed
+			- 0.5 * GRAVITY * elapsed * elapsed
+		)
+		if height < GROUND_Y:
+			height = GROUND_Y
+		player.position.y = height
+		state.knockup_elapsed = elapsed
+		state.knockup_timer = maxf(duration - elapsed, 0.0)
+		state.vertical_velocity = 0.0
+		state.crouching = false
+		state.tucking = false
+		if elapsed >= duration:
+			player.position.y = GROUND_Y
+			state.on_ground = true
+			state.knockup_timer = 0.0
+			state.knockup_elapsed = 0.0
+			state.knockup_duration = 0.0
+			if net_log:
+				print("MATCH knockup_end t=%.3f target=%d" % [
+					Time.get_ticks_msec() / 1000.0, peer_id
+				])
+		else:
+			state.on_ground = false
+	elif not bool(state.on_ground):
 		state.vertical_velocity = float(state.vertical_velocity) - GRAVITY * delta
 		player.position.y = float(player.position.y) + float(state.vertical_velocity) * delta
 		if player.position.y <= GROUND_Y:
@@ -1256,6 +1760,13 @@ func _host_apply_input(
 		player.position.y = GROUND_Y
 		state.tucking = false
 
+	if float(state.get("stun_timer", 0.0)) > 0.0:
+		state.stun_timer = maxf(0.0, float(state.stun_timer) - delta)
+		if float(state.stun_timer) <= 0.0 and net_log:
+			print("MATCH stun_end t=%.3f target=%d" % [
+				Time.get_ticks_msec() / 1000.0, peer_id
+			])
+
 	if (
 		was_airborne != (not bool(state.on_ground))
 		or was_crouching != bool(state.crouching)
@@ -1263,10 +1774,13 @@ func _host_apply_input(
 	):
 		_update_player_visual(peer_id)
 
+	dashing = _is_player_dashing(attack)
 	var move := movement.limit_length(1.0)
 	var speed := float(state.get("move_speed", DEFAULT_MOVE_SPEED))
 	if bool(state.crouching) and bool(state.on_ground):
 		speed *= 2.0 / 3.0
+	if disabled or dashing:
+		move = Vector2.ZERO
 	player.position.x = clampf(
 		player.position.x + move.x * speed * delta,
 		-ARENA_HALF_EXTENT,
@@ -1302,9 +1816,16 @@ func _host_try_start_attack(peer_id: int) -> void:
 	var state: Dictionary = player_states[peer_id]
 	if state.health <= 0.0:
 		return
+	if float(state.get("stun_timer", 0.0)) > 0.0 or float(state.get("knockup_timer", 0.0)) > 0.0:
+		return
 	var attack: Dictionary = state.attack
 	if str(attack.get("mode", "")) == "blade_combo":
 		_host_blade_handle_attack_request(peer_id, state, attack)
+		return
+	if str(attack.get("mode", "")) == "staff_cast":
+		_host_staff_handle_attack_request(peer_id, state, attack)
+		return
+	if not bool(state.get("on_ground", false)):
 		return
 	if attack.phase != "idle" or attack.cooldown > 0.0:
 		return
@@ -1330,6 +1851,8 @@ func _host_update_attacks(delta: float) -> void:
 
 		if str(attack.get("mode", "")) == "blade_combo":
 			_host_update_blade_attack(peer_id, state, attack, delta)
+		elif str(attack.get("mode", "")) == "staff_cast":
+			_host_update_staff_attack(peer_id, state, attack, delta)
 		else:
 			_host_update_melee_attack(peer_id, state, attack, delta)
 
@@ -1358,6 +1881,169 @@ func _host_update_melee_attack(
 		attack.timer = float(attack.timer) - delta
 		if attack.timer <= 0.0:
 			_host_reset_attack_state(attack)
+
+
+func _host_staff_handle_attack_request(
+	peer_id: int,
+	state: Dictionary,
+	attack: Dictionary
+) -> void:
+	if str(attack.get("phase", "idle")) != "idle":
+		return
+	if float(attack.get("cooldown", 0.0)) > 0.0:
+		return
+	if not bool(state.get("on_ground", false)):
+		_staff_log("peer=%d ignored: cast is blocked while airborne" % peer_id)
+		return
+	attack.cooldown = float(attack.get("cooldown_duration", 0.0))
+	_host_staff_begin_cast(peer_id)
+
+
+func _host_staff_begin_cast(peer_id: int) -> void:
+	if not player_states.has(peer_id):
+		return
+	var attack: Dictionary = player_states[peer_id].attack
+	var cast := _staff_cast_config(attack)
+	if cast.is_empty():
+		return
+	attack.action = "cast"
+	attack.stage = 0
+	attack.followup_buffered = false
+	attack.fired = false
+	_host_staff_enter_phase(attack, "startup", float(cast.get("startup", 0.0)))
+	_staff_log("peer=%d cast startup=%.2f active=%.2f raise=%.2f" % [
+		peer_id,
+		float(cast.get("startup", 0.0)),
+		float(cast.get("active", 0.0)),
+		float(cast.get("raise", 0.0))
+	])
+
+
+func _host_staff_enter_phase(attack: Dictionary, phase: String, duration: float) -> void:
+	var safe_duration := maxf(duration, 0.0)
+	attack.phase = phase
+	attack.timer = safe_duration
+	attack.phase_elapsed = 0.0
+	attack.phase_duration = safe_duration
+
+
+func _host_update_staff_attack(
+	peer_id: int,
+	state: Dictionary,
+	attack: Dictionary,
+	delta: float
+) -> void:
+	var phase := str(attack.phase)
+	attack.phase_elapsed = minf(
+		float(attack.phase_elapsed) + delta,
+		float(attack.phase_duration)
+	)
+	attack.timer = float(attack.timer) - delta
+
+	if phase == "dash":
+		_host_staff_update_dash_position(state, attack)
+	if float(attack.timer) > 0.0:
+		return
+
+	if phase == "startup":
+		var cast := _staff_cast_config(attack)
+		_host_staff_enter_phase(attack, "active", float(cast.get("active", 0.0)))
+		if not bool(attack.get("fired", false)):
+			attack.fired = true
+			_host_spawn_staff_projectile(peer_id, attack)
+		_staff_log("peer=%d cast active" % peer_id)
+	elif phase == "active":
+		if bool(attack.get("followup_buffered", false)):
+			_host_staff_begin_dash(peer_id)
+		else:
+			var followup := _staff_followup_config(attack)
+			var window := float(followup.get("window", 0.5))
+			_host_staff_enter_phase(attack, "hold", window)
+			_staff_log("peer=%d followup window=%.2fs" % [peer_id, window])
+	elif phase == "hold":
+		var cast := _staff_cast_config(attack)
+		var lower := float(cast.get("lower_duration", 0.15))
+		_host_staff_enter_phase(attack, "lower", lower)
+		_staff_log("peer=%d followup_expired lower=%.2fs" % [peer_id, lower])
+	elif phase == "lower":
+		_staff_log("peer=%d cast idle" % peer_id)
+		_host_reset_attack_state(attack)
+	elif phase == "dash":
+		_staff_log("peer=%d dash_done" % peer_id)
+		_host_reset_attack_state(attack)
+
+
+func _host_staff_begin_dash(peer_id: int) -> void:
+	if not player_states.has(peer_id) or not players.has(peer_id):
+		return
+	var state: Dictionary = player_states[peer_id]
+	var attack: Dictionary = state.attack
+	var followup := _staff_followup_config(attack)
+	var distance := maxf(float(followup.get("dash_distance", 0.0)), 0.0)
+	var duration := maxf(float(followup.get("dash_duration", 0.15)), 0.001)
+	var player: Node3D = players[peer_id]
+	var forward := Vector3(-sin(player.rotation.y), 0.0, -cos(player.rotation.y))
+	var start := player.position
+	var end := start - forward * distance
+	end.x = clampf(end.x, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
+	end.z = clampf(end.z, -ARENA_HALF_EXTENT, ARENA_HALF_EXTENT)
+	end.y = start.y
+
+	attack.dash_start = start
+	attack.dash_end = end
+	attack.action = "dash"
+	attack.stage = 0
+	attack.followup_buffered = false
+	_host_staff_enter_phase(attack, "dash", duration)
+
+	var was_crouching := bool(state.crouching)
+	var was_tucking := bool(state.tucking)
+	state.crouching = false
+	state.tucking = false
+	if was_crouching or was_tucking:
+		_update_player_visual(peer_id)
+	_staff_log("peer=%d dash start=(%.2f,%.2f) end=(%.2f,%.2f) duration=%.2fs" % [
+		peer_id, start.x, start.z, end.x, end.z, duration
+	])
+
+
+func _host_staff_update_dash_position(state: Dictionary, attack: Dictionary) -> void:
+	var player: Node3D = players[int(state.peer_id)]
+	var start: Vector3 = attack.get("dash_start", player.position)
+	var end: Vector3 = attack.get("dash_end", player.position)
+	var duration := maxf(float(attack.get("phase_duration", 0.0)), 0.001)
+	var weight := clampf(float(attack.get("phase_elapsed", 0.0)) / duration, 0.0, 1.0)
+	player.position = start.lerp(end, weight)
+
+
+func _host_mage_consume_jump(
+	peer_id: int,
+	state: Dictionary,
+	attack: Dictionary
+) -> bool:
+	if str(attack.get("mode", "")) != "staff_cast":
+		return false
+	var phase := str(attack.get("phase", "idle"))
+	if phase == "startup" or phase == "active":
+		attack.followup_buffered = true
+		_staff_log("peer=%d jump buffered during %s" % [peer_id, phase])
+		return true
+	if phase == "hold":
+		_staff_log("peer=%d jump follow-up" % peer_id)
+		_host_staff_begin_dash(peer_id)
+		return true
+	if phase == "lower":
+		_staff_log("peer=%d jump cancels lower" % peer_id)
+		_host_cancel_attack(state, "jump")
+		return false
+	if phase == "dash":
+		return true
+	return false
+
+
+func _staff_log(message: String) -> void:
+	if net_log:
+		print("STAFF t=%.3f %s" % [Time.get_ticks_msec() / 1000.0, message])
 
 
 func _host_blade_handle_attack_request(
@@ -1532,6 +2218,10 @@ func _host_reset_attack_state(attack: Dictionary) -> void:
 	attack.phase_duration = 0.0
 	if attack.has("input_buffered"):
 		attack.input_buffered = false
+	if attack.has("followup_buffered"):
+		attack.followup_buffered = false
+	if attack.has("fired"):
+		attack.fired = false
 
 
 func _blade_stage_configs(attack: Dictionary) -> Array:
@@ -1615,6 +2305,71 @@ func _host_try_hit_with_params(attacker_id: int, hit_params: Dictionary) -> void
 
 	if target_state.health <= 0.0:
 		_host_round_over(attacker_id, target_id)
+	else:
+		_host_apply_on_hit_status(target_id, hit_params)
+
+
+func _host_apply_on_hit_status(target_id: int, hit_config: Dictionary) -> void:
+	var on_hit_value: Variant = hit_config.get("on_hit", {})
+	if not (on_hit_value is Dictionary):
+		return
+	var on_hit: Dictionary = on_hit_value
+	_host_apply_status(
+		target_id,
+		str(on_hit.get("status", "")),
+		float(on_hit.get("duration", 0.0))
+	)
+
+
+func _host_apply_status(target_id: int, status_name: String, duration: float) -> void:
+	if duration <= 0.0 or not player_states.has(target_id) or not players.has(target_id):
+		return
+	if float(player_states[target_id].get("health", 0.0)) <= 0.0:
+		return
+	if status_name == "stun":
+		_host_apply_stun(target_id, duration)
+	elif status_name == "knockup":
+		_host_apply_knockup(target_id, duration)
+
+
+func _host_apply_stun(target_id: int, duration: float) -> void:
+	var state: Dictionary = player_states[target_id]
+	_host_cancel_attack(state, "stun")
+	var was_crouching := bool(state.crouching)
+	var was_tucking := bool(state.tucking)
+	state.stun_timer = maxf(float(state.get("stun_timer", 0.0)), duration)
+	state.crouching = false
+	state.tucking = false
+	if was_crouching or was_tucking:
+		_update_player_visual(target_id)
+	if net_log:
+		print("MATCH stun t=%.3f target=%d duration=%.2f remaining=%.2f" % [
+			Time.get_ticks_msec() / 1000.0, target_id, duration, float(state.stun_timer)
+		])
+
+
+func _host_apply_knockup(target_id: int, duration: float) -> void:
+	var state: Dictionary = player_states[target_id]
+	var player: Node3D = players[target_id]
+	_host_cancel_attack(state, "knockup")
+	var safe_duration := maxf(duration, 0.001)
+	var start_y := float(player.position.y)
+	state.knockup_duration = safe_duration
+	state.knockup_elapsed = 0.0
+	state.knockup_timer = safe_duration
+	state.knockup_start_y = start_y
+	state.knockup_launch_velocity = (
+		0.5 * GRAVITY * safe_duration * safe_duration - start_y
+	) / safe_duration
+	state.on_ground = false
+	state.vertical_velocity = 0.0
+	state.crouching = false
+	state.tucking = false
+	_update_player_visual(target_id)
+	if net_log:
+		print("MATCH knockup t=%.3f target=%d duration=%.2f start_y=%.2f" % [
+			Time.get_ticks_msec() / 1000.0, target_id, safe_duration, start_y
+		])
 
 
 func _host_round_over(winner_id: int, loser_id: int) -> void:
@@ -1627,6 +2382,7 @@ func _host_round_over(winner_id: int, loser_id: int) -> void:
 		player_states[winner_id].score = int(player_states[winner_id].score) + 1
 	for peer_id in player_states:
 		_host_reset_attack_state(player_states[peer_id].attack)
+	_clear_projectiles()
 
 	if player_states.has(winner_id) and int(player_states[winner_id].score) >= WINS_NEEDED:
 		match_over = true
@@ -1719,10 +2475,9 @@ func _attack_animation_snapshot(attack: Dictionary) -> Dictionary:
 	var mode := str(attack.get("mode", "melee_sweep"))
 	var phase := str(attack.get("phase", "idle"))
 	var action := str(attack.get("action", "idle"))
-	if mode != "blade_combo":
+	if mode != "blade_combo" and mode != "staff_cast":
 		action = "melee" if phase != "idle" else "idle"
 	return {
-		"mode": mode,
 		"action": action,
 		"stage": int(attack.get("stage", 0)),
 		"phase": phase,
@@ -1739,22 +2494,18 @@ func _apply_remote_attack_animation(peer_id: int, animation_value: Variant) -> v
 	var animation: Dictionary = animation_value
 	var state: Dictionary = player_states[peer_id]
 	var attack: Dictionary = state.attack
-	var old_mode := str(attack.get("mode", "melee_sweep"))
 	var old_action := str(attack.get("action", "idle"))
 	var old_stage := int(attack.get("stage", 0))
 	var old_phase := str(attack.get("phase", "idle"))
-	var new_mode := str(animation.get("mode", "melee_sweep"))
 	var new_action := str(animation.get("action", "idle"))
 	var new_stage := int(animation.get("stage", 0))
 	var new_phase := str(animation.get("phase", "idle"))
 	var changed := (
-		new_mode != old_mode
-		or new_action != old_action
+		new_action != old_action
 		or new_stage != old_stage
 		or new_phase != old_phase
 	)
 
-	attack.mode = new_mode
 	attack.action = new_action
 	attack.stage = new_stage
 	attack.phase = new_phase
@@ -1767,10 +2518,16 @@ func _apply_remote_attack_animation(peer_id: int, animation_value: Variant) -> v
 			float(attack.phase_elapsed), 0.0, float(attack.phase_duration)
 		)
 
-	if changed and net_log and new_mode == "blade_combo" and new_action != "idle":
-		print("MATCH remote blade peer=%d action=%s stage=%d phase=%s" % [
-			peer_id, new_action, new_stage + 1, new_phase
-		])
+	if changed and net_log and new_action != "idle":
+		var mode := str(attack.get("mode", ""))
+		if mode == "blade_combo":
+			print("MATCH remote blade peer=%d action=%s stage=%d phase=%s" % [
+				peer_id, new_action, new_stage + 1, new_phase
+			])
+		elif mode == "staff_cast":
+			print("MATCH remote staff peer=%d action=%s phase=%s" % [
+				peer_id, new_action, new_phase
+			])
 
 
 func _broadcast_snapshot() -> void:
@@ -1786,16 +2543,17 @@ func _broadcast_snapshot() -> void:
 			"position": node.position,
 			"rotation_y": node.rotation.y,
 			"health": state.health,
-			"max_health": state.max_health,
 			"score": state.score,
 			"crouching": state.crouching,
 			"tucking": state.tucking,
 			"airborne": not bool(state.on_ground),
-			"attacking": state.attack.phase != "idle",
-			"attack_anim": _attack_animation_snapshot(state.attack)
+			"attack_anim": _attack_animation_snapshot(state.attack),
+			"stun_timer": float(state.get("stun_timer", 0.0)),
+			"knockup_timer": float(state.get("knockup_timer", 0.0))
 		}
 	var snapshot := {
 		"players": players_payload,
+		"projectiles": _projectile_snapshot(),
 		"round": round_number,
 		"round_over": round_over,
 		"match_over": match_over,
@@ -1881,6 +2639,7 @@ func _physics_process(delta: float) -> void:
 			local_attack_queued = false
 			remote_attack_queued = false
 		_host_update_attacks(delta)
+		_host_update_projectiles(delta)
 		_host_advance_rounds(delta)
 		snapshot_accumulator += delta
 		if snapshot_accumulator >= SNAPSHOT_INTERVAL:
@@ -1912,17 +2671,26 @@ func _process(delta: float) -> void:
 			var state: Dictionary = player_states[peer_id]
 			var attack: Dictionary = state.attack
 			if (
-				str(attack.get("mode", "")) == "blade_combo"
+				(
+					str(attack.get("mode", "")) == "blade_combo"
+					or str(attack.get("mode", "")) == "staff_cast"
+				)
 				and str(attack.get("phase", "idle")) != "idle"
 			):
 				attack.phase_elapsed = minf(
 					float(attack.phase_elapsed) + delta,
 					float(attack.phase_duration)
 				)
+		for projectile_id in remote_projectiles:
+			var projectile: Dictionary = remote_projectiles[projectile_id]
+			var position: Vector3 = projectile.get("position", Vector3.ZERO)
+			var velocity: Vector3 = projectile.get("velocity", Vector3.ZERO)
+			projectile.position = position + velocity * delta
 
 	for peer_id in player_visuals:
 		_update_weapon_visual(peer_id)
 
+	_sync_projectile_visuals()
 	_update_camera()
 
 	if auto_duel and (role == "host" or role == "client"):
@@ -2049,6 +2817,44 @@ func _run_blue_test(scenario: String) -> void:
 			await get_tree().create_timer(0.25).timeout
 			jump_pressed = true
 			await get_tree().create_timer(0.80).timeout
+		"knockup":
+			camera_yaw = -PI / 2.0
+			has_test_input = true
+			test_input = Vector2(1.0, 0.0)
+			await get_tree().create_timer(0.45).timeout
+			test_input = Vector2.ZERO
+			has_test_input = false
+			await get_tree().create_timer(0.08).timeout
+			_request_attack()
+			await get_tree().create_timer(0.12).timeout
+			_request_attack()
+			await get_tree().create_timer(0.22).timeout
+			_request_attack()
+			var waited := 0.0
+			while waited < 1.0:
+				await get_tree().create_timer(0.02).timeout
+				waited += 0.02
+				var target: Dictionary = player_states.get(remote_peer_id, {})
+				if not target.is_empty() and float(target.get("knockup_timer", 0.0)) > 0.0:
+					break
+			_blade_log("TEST_BLUE knockup lock injection begin")
+			for index in 12:
+				var target: Dictionary = player_states.get(remote_peer_id, {})
+				if target.is_empty() or float(target.get("knockup_timer", 0.0)) <= 0.15:
+					break
+				remote_attack_queued = true
+				remote_jump_pressed = true
+				remote_stance_toggle_pressed = true
+				await get_tree().create_timer(0.03).timeout
+			_blade_log("TEST_BLUE knockup lock injection end")
+			await get_tree().create_timer(1.0).timeout
+		"reflect":
+			jump_pressed = true
+			await get_tree().create_timer(0.12).timeout
+			stance_toggle_pressed = true
+			await get_tree().create_timer(0.10).timeout
+			_request_attack()
+			await get_tree().create_timer(1.2).timeout
 		_:
 			_blade_log("TEST_BLUE unknown scenario=%s" % scenario)
 	await get_tree().create_timer(0.05).timeout
@@ -2067,4 +2873,68 @@ func _print_blue_test_summary(scenario: String) -> void:
 		float(attack.get("phase_duration", 0.0)),
 		float(attack.get("cooldown", 0.0)),
 		str(attack.get("input_buffered", false))
+	])
+
+
+func _run_red_test(scenario: String) -> void:
+	if role != "client":
+		return
+	auto_duel = false
+	print("TEST_RED scenario=%s begin" % scenario)
+	match scenario:
+		"orb":
+			camera_yaw = PI / 2.0
+			await get_tree().create_timer(0.35).timeout
+			network.submit_attack()
+			await get_tree().create_timer(1.0).timeout
+		"dash":
+			await get_tree().create_timer(0.35).timeout
+			network.submit_attack()
+			await get_tree().create_timer(0.45).timeout
+			network.submit_jump()
+			await get_tree().create_timer(0.80).timeout
+		"dash-buffer":
+			await get_tree().create_timer(0.35).timeout
+			network.submit_attack()
+			await get_tree().create_timer(0.10).timeout
+			network.submit_jump()
+			await get_tree().create_timer(0.80).timeout
+		"late-jump":
+			await get_tree().create_timer(0.35).timeout
+			network.submit_attack()
+			await get_tree().create_timer(1.0).timeout
+			network.submit_jump()
+			await get_tree().create_timer(0.80).timeout
+		"air-cast":
+			await get_tree().create_timer(0.35).timeout
+			network.submit_jump()
+			await get_tree().create_timer(0.10).timeout
+			network.submit_attack()
+			await get_tree().create_timer(0.80).timeout
+		"reflect-shot":
+			camera_yaw = PI / 2.0
+			await get_tree().create_timer(0.40).timeout
+			network.submit_attack()
+			await get_tree().create_timer(1.30).timeout
+		_:
+			print("TEST_RED unknown scenario=%s" % scenario)
+	await get_tree().create_timer(0.05).timeout
+	_print_red_test_summary(scenario)
+
+
+func _print_red_test_summary(scenario: String) -> void:
+	var state: Dictionary = player_states.get(local_id, {})
+	var attack: Dictionary = state.get("attack", {})
+	var player_value: Variant = players.get(local_id)
+	var pos := Vector3.ZERO
+	if player_value is Node3D:
+		pos = (player_value as Node3D).position
+	print("TEST_RED scenario=%s attack=%s/%s pos=(%.2f,%.2f,%.2f) stun=%.2f knockup=%.2f projectiles=%d" % [
+		scenario,
+		str(attack.get("action", "?")),
+		str(attack.get("phase", "?")),
+		pos.x, pos.y, pos.z,
+		float(state.get("stun_timer", 0.0)),
+		float(state.get("knockup_timer", 0.0)),
+		remote_projectiles.size()
 	])

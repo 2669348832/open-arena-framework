@@ -84,6 +84,10 @@
               "damage": 16,
               "range": 2.05,
               "hit_arc_degrees": 100,
+              "on_hit": {
+                "status": "knockup",
+                "duration": 0.5
+              },
               "start": {
                 "azimuth_degrees": 0.0,
                 "elevation_degrees": -30.0
@@ -102,6 +106,7 @@
             "damage": 14,
             "range": 2.1,
             "hit_arc_degrees": 360,
+            "reflect_radius": 1.25,
             "start": {
               "azimuth_degrees": 0.0,
               "elevation_degrees": 10.0

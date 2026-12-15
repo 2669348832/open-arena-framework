@@ -1,0 +1,151 @@
+{
+  "schema_version": "0.1.0",
+  "id": "red_mage",
+  "version": "0.1.0",
+  "display_name": "Red Mage",
+  "description": "Red staff mage. A raised staff casts a stunning orb; pressing jump during the post-cast window performs a short backward dash. Damage, timing, health, and move speed are provisional.",
+  "status": "prototype",
+  "tags": ["prototype", "ranged", "mage", "staff"],
+  "rig": "humanoid_a",
+  "visuals": {
+    "model": null,
+    "materials": null,
+    "animation_set": null
+  },
+  "stats": {
+    "max_health": 130,
+    "height": 1.8,
+    "move_speed": 4.5,
+    "max_stamina": 100,
+    "stamina_regen": 20.0
+  },
+  "budget": {
+    "total": 100
+  },
+  "modules": {
+    "attack": [
+      {
+        "id": "mage_staff",
+        "kind": "staff_cast",
+        "cost": 60,
+        "hitbox": "orb_hit",
+        "params": {
+          "weapon": {
+            "shape": "box",
+            "length": 1.0,
+            "width": 0.08,
+            "thickness": 0.08,
+            "color": [0.45, 0.28, 0.16],
+            "metallic": 0.05,
+            "roughness": 0.8,
+            "grip": "right",
+            "pivot": "center",
+            "idle": {
+              "position": [0.44, 0.5, 0.0],
+              "azimuth_degrees": 0.0,
+              "elevation_degrees": 90.0
+            }
+          },
+          "cast": {
+            "startup": 0.20,
+            "active": 0.10,
+            "raise": 0.30,
+            "lower_duration": 0.15,
+            "projectile": {
+              "speed": 14.0,
+              "radius": 0.12,
+              "damage": 12,
+              "lifetime": 2.0,
+              "color": [1.0, 0.35, 0.12],
+              "emission_energy": 2.0,
+              "on_hit": {
+                "status": "stun",
+                "duration": 0.5
+              }
+            }
+          },
+          "followup": {
+            "window": 0.5,
+            "dash_distance": 1.0,
+            "dash_duration": 0.15
+          }
+        }
+      }
+    ],
+    "defense": [
+      {
+        "id": "guard",
+        "kind": "guard",
+        "cost": 15,
+        "params": {
+          "damage_multiplier": 0.25,
+          "stamina_cost": 20
+        }
+      }
+    ],
+    "passive": [
+      {
+        "id": "light_step",
+        "kind": "movement_modifier",
+        "cost": 5,
+        "params": {
+          "move_speed_multiplier": 1.05
+        }
+      }
+    ]
+  },
+  "skills": [
+    {
+      "id": "mage_staff",
+      "slot": 1,
+      "module": "mage_staff",
+      "cooldown": 0.0
+    },
+    {
+      "id": "guard",
+      "slot": 3,
+      "module": "guard",
+      "cooldown": 0.0
+    }
+  ],
+  "hitboxes": {
+    "orb_hit": {
+      "shape": "sphere",
+      "bone": "Hand.R",
+      "radius": 0.12,
+      "offset": [0.0, 0.0, 1.0]
+    }
+  },
+  "hurtboxes": {
+    "head": {
+      "shape": "sphere",
+      "bone": "Head",
+      "radius": 0.18
+    },
+    "torso": {
+      "shape": "capsule",
+      "bone": "Chest",
+      "radius": 0.32,
+      "height": 0.9
+    },
+    "legs": {
+      "shape": "capsule",
+      "bone": "Hips",
+      "radius": 0.28,
+      "height": 0.9
+    }
+  },
+  "vfx": {
+    "mage_staff": null,
+    "guard": null
+  },
+  "sfx": {
+    "mage_staff": null,
+    "guard": null
+  },
+  "license": {
+    "content_license": "CC-BY-SA-4.0",
+    "author": "Open Arena Framework contributors",
+    "source": "Original red mage character data for Open Arena Framework"
+  }
+}
