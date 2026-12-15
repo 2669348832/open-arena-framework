@@ -3,6 +3,8 @@
 An open-source, data-driven 3D arena framework built with Godot 4. The long-term goal is a community-driven platform where characters, maps, and leagues live in the community, while official infrastructure stays small and transparent.
 
 > **Status: combat spike.** The repository contains a Godot shell, CharacterData v0.1, and a LAN 1v1 grey-box spike with two capsule characters, third-person mouse camera, basic attacks, jump, toggle leg-tuck/crouch, health, rounds, and rematch. There is no final art or character editor yet.
+>
+> Current controls, test commands, known limitations, and next steps are recorded in [PROJECT_STATE.md](PROJECT_STATE.md).
 
 ## Why this project
 
