@@ -1,0 +1,146 @@
+{
+  "schema_version": "0.1.0",
+  "id": "placeholder_warden",
+  "version": "0.1.0",
+  "display_name": "Placeholder Warden",
+  "description": "Heavy defensive placeholder character. Data shape only; no final art or balance.",
+  "status": "placeholder",
+  "tags": ["placeholder", "heavy", "defensive"],
+  "rig": "humanoid_a",
+  "visuals": {
+    "model": null,
+    "materials": null,
+    "animation_set": null
+  },
+  "stats": {
+    "max_health": 130,
+    "move_speed": 4.5,
+    "max_stamina": 100,
+    "stamina_regen": 18.0
+  },
+  "budget": {
+    "total": 100
+  },
+  "modules": {
+    "attack": [
+      {
+        "id": "heavy_sweep",
+        "kind": "melee_sweep",
+        "cost": 30,
+        "hitbox": "heavy_arc",
+        "params": {
+          "damage": 18,
+          "range": 2.4,
+          "arc_degrees": 110,
+          "startup": 0.22,
+          "active": 0.16,
+          "recovery": 0.55,
+          "knockback": 5.0
+        }
+      },
+      {
+        "id": "shield_bash",
+        "kind": "shield_bash",
+        "cost": 20,
+        "hitbox": "bash_arc",
+        "params": {
+          "damage": 8,
+          "range": 1.8,
+          "startup": 0.18,
+          "active": 0.10,
+          "recovery": 0.40,
+          "stun_duration": 0.60
+        }
+      }
+    ],
+    "defense": [
+      {
+        "id": "brace",
+        "kind": "guard",
+        "cost": 20,
+        "params": {
+          "damage_multiplier": 0.35,
+          "stamina_cost": 15
+        }
+      }
+    ],
+    "passive": [
+      {
+        "id": "steady_guard",
+        "kind": "guard_modifier",
+        "cost": 5,
+        "params": {
+          "guard_stamina_multiplier": 0.85
+        }
+      }
+    ]
+  },
+  "skills": [
+    {
+      "id": "heavy_slash",
+      "slot": 1,
+      "module": "heavy_sweep",
+      "cooldown": 0.70
+    },
+    {
+      "id": "shield_bash",
+      "slot": 2,
+      "module": "shield_bash",
+      "cooldown": 4.0
+    },
+    {
+      "id": "brace",
+      "slot": 3,
+      "module": "brace",
+      "cooldown": 0.0
+    }
+  ],
+  "hitboxes": {
+    "heavy_arc": {
+      "shape": "box",
+      "bone": "Hand.R",
+      "size": [1.6, 0.6, 2.5],
+      "offset": [0.0, 0.0, 1.2]
+    },
+    "bash_arc": {
+      "shape": "box",
+      "bone": "Hand.L",
+      "size": [1.0, 0.8, 1.2],
+      "offset": [0.0, 0.0, 0.8]
+    }
+  },
+  "hurtboxes": {
+    "head": {
+      "shape": "sphere",
+      "bone": "Head",
+      "radius": 0.18
+    },
+    "torso": {
+      "shape": "capsule",
+      "bone": "Chest",
+      "radius": 0.32,
+      "height": 0.9
+    },
+    "legs": {
+      "shape": "capsule",
+      "bone": "Hips",
+      "radius": 0.28,
+      "height": 0.9
+    }
+  },
+  "vfx": {
+    "heavy_slash": null,
+    "shield_bash": null,
+    "brace": null
+  },
+  "sfx": {
+    "heavy_slash": null,
+    "shield_bash": null,
+    "brace": null
+  },
+  "license": {
+    "content_license": "CC-BY-SA-4.0",
+    "author": "Open Arena Framework contributors",
+    "source": "Original placeholder character data for Open Arena Framework"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schema_version": "0.1.0",
+  "id": "humanoid_a",
+  "display_name": "Humanoid A (shared placeholder rig)",
+  "description": "Shared humanoid rig descriptor for the first vertical slice. The final model and animation set are not authored yet.",
+  "version": "0.1.0",
+  "status": "placeholder",
+  "model": null,
+  "skeleton": {
+    "root": "Root",
+    "bones": [
+      "Root",
+      "Hips",
+      "Spine",
+      "Chest",
+      "Neck",
+      "Head",
+      "Shoulder.L",
+      "UpperArm.L",
+      "LowerArm.L",
+      "Hand.L",
+      "Shoulder.R",
+      "UpperArm.R",
+      "LowerArm.R",
+      "Hand.R",
+      "UpperLeg.L",
+      "LowerLeg.L",
+      "Foot.L",
+      "UpperLeg.R",
+      "LowerLeg.R",
+      "Foot.R"
+    ]
+  },
+  "anchors": {
+    "weapon_right": "Hand.R",
+    "weapon_left": "Hand.L",
+    "head": "Head",
+    "chest": "Chest",
+    "hips": "Hips"
+  },
+  "license": {
+    "content_license": "CC-BY-SA-4.0",
+    "author": "Open Arena Framework contributors",
+    "source": "Original placeholder rig descriptor for Open Arena Framework"
+  }
+}

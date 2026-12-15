@@ -1,7 +1,16 @@
 # content/characters/
 
-Character packages will live here.
+Character packages. The data contract is documented in [docs/character-schema.md](../../docs/character-schema.md).
 
-Planned shape: data that references a rig, visual assets, attack/defense modules, stats, skills, hitboxes, and VFX/SFX. The first two official characters must be addable through data, not character-specific code.
+Current placeholder packages:
 
-Nothing here yet. The schema is a Week 1 task.
+- `placeholder_striker/character.json`: fast melee, light guard, speed passive.
+- `placeholder_warden/character.json`: heavy melee, heavy guard, guard passive.
+
+Both reference the shared `humanoid_a` rig. No model, animation, VFX, or SFX assets exist yet.
+
+To validate all packages:
+
+```text
+python tools/validate_characters.py
+```

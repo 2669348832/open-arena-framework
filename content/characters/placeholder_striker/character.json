@@ -1,0 +1,147 @@
+{
+  "schema_version": "0.1.0",
+  "id": "placeholder_striker",
+  "version": "0.1.0",
+  "display_name": "Placeholder Striker",
+  "description": "Fast melee placeholder character. Data shape only; no final art or balance.",
+  "status": "placeholder",
+  "tags": ["placeholder", "melee", "fast"],
+  "rig": "humanoid_a",
+  "visuals": {
+    "model": null,
+    "materials": null,
+    "animation_set": null
+  },
+  "stats": {
+    "max_health": 100,
+    "move_speed": 5.5,
+    "max_stamina": 100,
+    "stamina_regen": 20.0
+  },
+  "budget": {
+    "total": 100
+  },
+  "modules": {
+    "attack": [
+      {
+        "id": "slash",
+        "kind": "melee_sweep",
+        "cost": 25,
+        "hitbox": "slash_arc",
+        "params": {
+          "damage": 12,
+          "range": 2.2,
+          "arc_degrees": 90,
+          "startup": 0.12,
+          "active": 0.12,
+          "recovery": 0.40,
+          "knockback": 3.0
+        }
+      },
+      {
+        "id": "dash_strike",
+        "kind": "dash_strike",
+        "cost": 20,
+        "hitbox": "dash_hit",
+        "params": {
+          "damage": 8,
+          "distance": 3.0,
+          "duration": 0.18,
+          "startup": 0.08,
+          "active": 0.12,
+          "recovery": 0.32,
+          "knockback": 2.0
+        }
+      }
+    ],
+    "defense": [
+      {
+        "id": "guard",
+        "kind": "guard",
+        "cost": 15,
+        "params": {
+          "damage_multiplier": 0.25,
+          "stamina_cost": 20
+        }
+      }
+    ],
+    "passive": [
+      {
+        "id": "light_step",
+        "kind": "movement_modifier",
+        "cost": 5,
+        "params": {
+          "move_speed_multiplier": 1.05
+        }
+      }
+    ]
+  },
+  "skills": [
+    {
+      "id": "basic_slash",
+      "slot": 1,
+      "module": "slash",
+      "cooldown": 0.45
+    },
+    {
+      "id": "dash_strike",
+      "slot": 2,
+      "module": "dash_strike",
+      "cooldown": 3.0
+    },
+    {
+      "id": "guard",
+      "slot": 3,
+      "module": "guard",
+      "cooldown": 0.0
+    }
+  ],
+  "hitboxes": {
+    "slash_arc": {
+      "shape": "box",
+      "bone": "Hand.R",
+      "size": [1.2, 0.5, 2.2],
+      "offset": [0.0, 0.0, 1.0]
+    },
+    "dash_hit": {
+      "shape": "sphere",
+      "bone": "Hips",
+      "radius": 0.7,
+      "offset": [0.0, 0.0, 0.5]
+    }
+  },
+  "hurtboxes": {
+    "head": {
+      "shape": "sphere",
+      "bone": "Head",
+      "radius": 0.18
+    },
+    "torso": {
+      "shape": "capsule",
+      "bone": "Chest",
+      "radius": 0.26,
+      "height": 0.8
+    },
+    "legs": {
+      "shape": "capsule",
+      "bone": "Hips",
+      "radius": 0.24,
+      "height": 0.9
+    }
+  },
+  "vfx": {
+    "basic_slash": null,
+    "dash_strike": null,
+    "guard": null
+  },
+  "sfx": {
+    "basic_slash": null,
+    "dash_strike": null,
+    "guard": null
+  },
+  "license": {
+    "content_license": "CC-BY-SA-4.0",
+    "author": "Open Arena Framework contributors",
+    "source": "Original placeholder character data for Open Arena Framework"
+  }
+}

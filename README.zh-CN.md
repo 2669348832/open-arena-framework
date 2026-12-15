@@ -20,6 +20,18 @@
 - 先做 Windows 构建。
 - **第一版不做**：账号、自动匹配、官方排位、角色编辑器、官网。
 
+## 角色数据
+
+角色是数据包，不是写死在代码里的分支。Schema v0.1 见 [docs/character-schema.md](docs/character-schema.md)。
+
+目前 `content/characters/` 下有两个占位角色包，都引用共享人形骨架 [content/rigs/humanoid_a.json](content/rigs/humanoid_a.json)。校验命令：
+
+```text
+python tools/validate_characters.py
+```
+
+两个占位角色目前只有数据；模型、动画、特效、音效字段仍然是 `null`。
+
 ## 开源许可
 
 - **代码：** MIT，见 [LICENSE](LICENSE)。
@@ -33,11 +45,11 @@
 
 ```text
 core/       与引擎无关的战斗/会话逻辑（计划）
-content/    角色包、地图、模块、数据（计划）
+content/    角色包、骨架、地图、数据（进行中）
 net/        会话、房主权威、版本校验（计划）
-tools/      校验器和内容工具（计划）
-game/       Godot 工程：训练场、1v1 房间、UI（计划）
-docs/       架构、路线图、决策记录
+tools/      校验器和内容工具（进行中）
+game/       Godot 工程外壳：启动场景（战斗/UI 计划中）
+docs/       架构、路线图、schema、决策记录
 ```
 
 仓库目前包含 Godot 4.8 工程外壳（`project.godot`、`game/main.tscn`）和一个带灰盒地面/掩体的启动场景。还没有战斗或联网代码。下一个代码里程碑是灰盒 1v1 原型。

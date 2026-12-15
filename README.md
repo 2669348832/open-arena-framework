@@ -20,6 +20,18 @@ An open-source, data-driven 3D arena framework built with Godot 4. The long-term
 - Windows build first.
 - **Not** in the first playable: accounts, automatic matchmaking, official ranked, character editor, website.
 
+## Character data
+
+Characters are data packages, not character-specific code. Schema v0.1 is documented in [docs/character-schema.md](docs/character-schema.md).
+
+Two placeholder packages currently live under `content/characters/`, both using the shared humanoid rig in [content/rigs/humanoid_a.json](content/rigs/humanoid_a.json). Validate them with:
+
+```text
+python tools/validate_characters.py
+```
+
+Both placeholder characters are data-only; their model, animation, VFX, and SFX fields are still `null`.
+
 ## Open source
 
 - **Code:** MIT. See [LICENSE](LICENSE).
@@ -33,11 +45,11 @@ This project is not affiliated with, or endorsed by, any existing game, franchis
 
 ```text
 core/       engine-agnostic combat and session logic (planned)
-content/    character packages, maps, modules, data (planned)
+content/    character packages, rigs, maps, data (in progress)
 net/        session, host authority, version checks (planned)
-tools/       validators and content tooling (planned)
-game/       Godot project: training, 1v1 rooms, UI (planned)
-docs/       architecture, roadmap, decisions
+tools/       validators and content tooling (in progress)
+game/       Godot project shell: boot scene (combat/UI planned)
+docs/       architecture, roadmap, schema, decisions
 ```
 
 The repository currently contains the Godot 4.8 project shell (`project.godot`, `game/main.tscn`) and a boot scene with a grey-box floor and cover. There is no combat or networking code yet. The next code milestone is the grey-box 1v1 prototype.

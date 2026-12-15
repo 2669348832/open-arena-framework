@@ -1,0 +1,138 @@
+# Character package schema v0.1.0
+
+Status: draft data contract for the first 1v1 vertical slice.
+
+A character is a **data package**. The engine code owns the generic rules; the package describes a specific character. The first schema is intentionally small. It is versioned so it can grow without silently breaking existing characters.
+
+## Package layout
+
+```text
+content/
+  rigs/
+    humanoid_a.json                 # shared rig descriptor
+  characters/
+    placeholder_striker/
+      character.json
+    placeholder_warden/
+      character.json
+```
+
+A character package is a directory named after its character `id`, containing `character.json` and, later, its visual/animation/audio assets.
+
+## Top-level fields
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `schema_version` | string | yes | Must be `0.1.0` for this document. |
+| `id` | string | yes | Lowercase `snake_case`; must match the package directory name. |
+| `version` | string | yes | Semantic version of this character's data/balance. |
+| `display_name` | string | yes | Human-readable name. |
+| `description` | string | yes | Short description. |
+| `status` | string | yes | e.g. `placeholder`, `draft`, `approved`. |
+| `tags` | array[string] | yes | Free-form tags for filtering/search. |
+| `rig` | string | yes | Must reference `content/rigs/<rig>.json`. |
+| `visuals` | object | yes | `model`, `materials`, `animation_set`; `null` allowed until assets exist. |
+| `stats` | object | yes | Flat numeric attributes such as `max_health` and `move_speed`. |
+| `budget` | object | yes | `{ "total": <number> }`; see Budget below. |
+| `modules` | object | yes | `attack`, `defense`, and `passive` module arrays. |
+| `skills` | array | yes | Active skills; each references a module. |
+| `hitboxes` | object | yes | Named attack hitboxes. |
+| `hurtboxes` | object | yes | Named body hurtboxes. |
+| `vfx` | object | yes | Maps every skill id to a VFX path or `null`. |
+| `sfx` | object | yes | Maps every skill id to an SFX path or `null`. |
+| `license` | object | yes | `content_license`, `author`, `source`. |
+
+Unknown top-level fields are rejected in v0.1; adding a field requires a schema version bump.
+
+## Modules
+
+`modules` contains arrays of module objects:
+
+```json
+{
+  "id": "slash",
+  "kind": "melee_sweep",
+  "cost": 25,
+  "hitbox": "slash_arc",
+  "params": {
+    "damage": 12,
+    "range": 2.2
+  }
+}
+```
+
+- `id`: unique module id, `snake_case`.
+- `kind`: the generic behavior type the future combat code will implement.
+- `cost`: numeric budget cost.
+- `params`: generic, free-form parameter object for now.
+- `hitbox`: optional reference to a key in `hitboxes`.
+- `attack` and `defense` arrays must be non-empty. `passive` may be empty.
+- Every `attack`/`defense` module must be referenced by at least one skill.
+
+## Skills
+
+Each skill is an active slot that references exactly one module:
+
+```json
+{
+  "id": "basic_slash",
+  "slot": 1,
+  "module": "slash",
+  "cooldown": 0.45
+}
+```
+
+- `id` is unique.
+- `slot` is a unique positive integer.
+- `module` must exist in `modules`.
+- `cooldown` is a non-negative number; the server/host will own the real timer later.
+- The first playable target is three active skills and one passive module per character.
+
+## Hitboxes and hurtboxes
+
+Named boxes use one of `box`, `sphere`, or `capsule`.
+
+- `box`: `size` is `[x, y, z]`.
+- `sphere`: `radius` is required.
+- `capsule`: `radius` and `height` are required.
+- `bone` is optional, but if present it must exist in the referenced rig.
+- `offset` is optional and is `[x, y, z]`.
+
+This version only validates the shape data. It does not simulate collision yet.
+
+## Budget
+
+- The sum of all module `cost` values in `modules.attack`, `modules.defense`, and `modules.passive` must be less than or equal to `budget.total`.
+- Stats are not weighted into the budget in v0.1. Full weighted stat allocation is a later schema revision.
+- The validator reports the used budget for each character.
+
+## Versioning
+
+Two different versions are intentional:
+
+- `schema_version`: the contract between tools and the engine. Bump it when the shape changes.
+- `version`: the character's content/balance revision. Bump it when the character changes.
+
+Multiplayer will later compare both the game/protocol version and the character package version/hash. A mismatch should reject the room join with a clear message.
+
+## Validation
+
+Run the local validator (no third-party dependencies):
+
+```text
+python tools/validate_characters.py
+```
+
+It checks required fields, allowed fields, references, rig existence, hitbox shapes, skill/module wiring, VFX/SFX key coverage, and the module budget.
+
+## What v0.1 deliberately excludes
+
+- No custom scripts or executable code in character packages.
+- No custom animation graph.
+- No full stat-cost weighting.
+- No character editor or submission pipeline.
+- No final visual assets. `visuals` is currently `null`.
+
+The acceptance test for this schema is not "the characters are balanced". It is:
+
+> A third test character can be added by editing data/assets only, with no game-code changes.

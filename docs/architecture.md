@@ -50,7 +50,7 @@ A character package should be able to declare:
 - VFX/SFX references;
 - license/source metadata.
 
-The exact format will be defined in code. The important constraint is that it is data, validated by a tool, and versioned.
+The v0.1 contract is documented in [character-schema.md](character-schema.md). The important constraint is that it is data, validated by a tool, and versioned.
 
 ### net
 

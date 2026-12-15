@@ -8,7 +8,9 @@ Assumption: 2-3 people working at high intensity. The due dates in GitHub issues
 
 - [x] Repository initialized (README, LICENSE, contributing guide, issue templates)
 - [x] Godot 4.8 project shell and boot scene
-- [ ] Character data schema v0.1 (one rig, two placeholder characters)
+- [x] Character data schema v0.1 (one rig, two placeholder characters)
+  - [docs/character-schema.md](character-schema.md)
+  - `tools/validate_characters.py`
 - [ ] Grey-box 1v1 network spike: LAN host/join, host-authoritative movement
 - [ ] Version check and direct-connect test plan
 - [ ] Base humanoid rig and grey-box map blockout
