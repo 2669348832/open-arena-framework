@@ -13,6 +13,9 @@ builds/
 *.zip
 *.7z
 
+# Local logs
+*.log
+
 # OS
 .DS_Store
 Thumbs.db

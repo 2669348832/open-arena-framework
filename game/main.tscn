@@ -1,6 +1,10 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://game/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://net/network_session.gd" id="2_network"]
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
+
+[node name="Network" type="Node" parent="."]
+script = ExtResource("2_network")

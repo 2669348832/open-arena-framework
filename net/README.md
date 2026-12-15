@@ -1,13 +1,25 @@
 # net/
 
-Planned home for networking.
+Networking for the 1v1 spike.
 
-First target:
+## Implemented
 
-- 1v1 rooms: host / join;
-- direct connection (IP:port);
-- host-authoritative simulation;
-- protocol and content version check;
-- no accounts, automatic matchmaking, ranked, or relay in the first version.
+[network_session.gd](network_session.gd) handles:
 
-**No code yet.** The Week 1 network spike starts here. See [docs/architecture.md](../docs/architecture.md).
+- ENet host/join over direct IP + UDP port;
+- protocol and game version handshake;
+- client input messages to the host;
+- host snapshot broadcasts;
+- peer connect/disconnect events and rejection messages.
+
+The host is authoritative. The current spike does not include prediction, relay/NAT traversal, matchmaking, accounts, or a dedicated server.
+
+See [docs/network-spike.md](../docs/network-spike.md) for manual and automated test instructions.
+
+## Not implemented yet
+
+- relay / NAT traversal;
+- client prediction / rollback;
+- authentication and anti-cheat;
+- automatic matchmaking or lobby discovery;
+- dedicated server process.

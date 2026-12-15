@@ -1,0 +1,90 @@
+# Network spike: LAN 1v1
+
+Status: implemented and smoke-tested with two processes on one machine, using both loopback and the LAN interface IP. A real two-machine LAN test is still pending.
+
+## What works
+
+- Host / Join from the in-game panel.
+- Direct ENet connection over UDP, IP + port.
+- Protocol version and game version handshake.
+- Host-authoritative movement: the host simulates both players; the client sends input.
+- 20 Hz snapshots from host to client, with client-side interpolation.
+- Two placeholder capsules (Host and Client).
+- Clear rejection on version mismatch.
+- Leave / disconnect cleanup.
+
+## Not in this spike
+
+- No prediction or rollback.
+- No hit detection, attacks, health, rounds, or combat.
+- No physics collision with arena obstacles.
+- No matchmaking, lobby list, relay, or NAT traversal.
+- No accounts or authentication.
+- No dedicated server.
+- No handshake timeout.
+
+## Manual test: one machine
+
+Open the project and run two instances, or use the command line (Godot must be on PATH):
+
+```text
+# Instance A
+godot --path . -- --host --port=7777
+
+# Instance B
+godot --path . -- --join=127.0.0.1 --port=7777
+```
+
+Move with `WASD` in each window. The host owns movement; the client's character follows host snapshots.
+
+## Manual test: two machines on the same LAN
+
+1. On the host machine, allow Godot through the Windows firewall for private networks if prompted.
+2. Host clicks **Host**.
+3. Find the host's LAN IPv4 address (for example with `ipconfig`).
+4. Client enters that IP and the same port, then clicks **Join**.
+5. Both players use `WASD`.
+
+## Version check
+
+- Protocol version: `1`
+- Game version: read from `application/config/version` in `project.godot` (`0.1.0` for this spike)
+
+On mismatch, the host sends a rejection reason and does not spawn the client. A mismatch can be tested with:
+
+```text
+godot --path . -- --join=127.0.0.1 --port=7777 --test-protocol=2 --net-log
+```
+
+## Test-only command-line flags
+
+| Flag | Purpose |
+|---|---|
+| `--host` | Start hosting immediately |
+| `--join=<ip>` | Join immediately |
+| `--port=<port>` | Port override (default 7777) |
+| `--auto-quit=<seconds>` | Quit after N seconds |
+| `--test-input=<x>,<z>` | Use a fixed input vector instead of keyboard input |
+| `--test-protocol=<n>` | Override the advertised protocol version for mismatch tests |
+| `--test-version=<s>` | Override the advertised game version for mismatch tests |
+| `--net-log` | Print network events and periodic positions |
+
+## Smoke-test evidence (2026-12-15)
+
+Two headless processes, host on port 7777, client joining over loopback:
+
+```text
+Host:   NET[host] accepted peer ...
+Host:   STATE role=host local=1 players=1(9.00,0.00), <client>(2.00,9.00)
+Client: NET[client] welcome received; local id ...
+Client: STATE role=client local=<id> players=1(9.00,0.00), <id>(2.00,9.00)
+```
+
+- Host input moved host to the arena boundary.
+- Client input moved the client avatar and the host saw the same position.
+- The same handshake was repeated using the LAN interface IP on one machine.
+- A client advertising protocol `2` was rejected with a version-mismatch message.
+
+## Next step
+
+Verify the same flow between two physical machines over LAN, then add the Week 2 combat loop (attack, hit, health, rounds).
