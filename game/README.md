@@ -34,10 +34,19 @@ Red may cast while airborne; the orb hit rule depends on the caster's launch pos
 
 `--auto-showcase` runs both characters with a built-in demo controller that uses Q, hold-E guards, perfect-parry timing against projectiles, the two passives, and the mage's backdash follow-up. The local camera follows the opponent. Manual input is ignored and the mouse is not captured, so it is a good way to watch a full-kit match.
 
+Add `--capsule-visuals` to either side to force the original capsule bodies and box weapons instead of the v2 models. This is useful for before/after capture and leaves the production `visuals` data untouched.
+
 ```text
 # Visible host window (blue)
 godot --path . -- --host --port=7777 --auto-showcase --auto-quit=180
 
 # Headless client (red); requests continuous rematches
 godot --headless --path . -- --join=127.0.0.1 --port=7777 --auto-showcase --auto-rematch --auto-quit=185
+```
+
+Capture example using the capsule visuals:
+
+```text
+godot --path . -- --host --port=7777 --auto-showcase --capsule-visuals --auto-quit=900
+godot --headless --path . -- --join=127.0.0.1 --port=7777 --auto-showcase --auto-rematch --capsule-visuals --auto-quit=905
 ```

@@ -137,6 +137,7 @@ var auto_rematch: bool = false
 var auto_rematch_sent: bool = false
 var auto_duel_attack_accum: float = 0.0
 var auto_showcase: bool = false
+var force_capsule_visuals: bool = false
 var showcase_attack_accum: float = 0.0
 var showcase_q_retry_cooldown: float = 0.0
 var showcase_guard_timer: float = 0.0
@@ -209,6 +210,8 @@ func _parse_command_line() -> void:
 			auto_duel = true
 		elif arg == "--auto-showcase":
 			auto_showcase = true
+		elif arg == "--capsule-visuals":
+			force_capsule_visuals = true
 		elif arg == "--auto-rematch":
 			auto_rematch = true
 		elif arg == "--test-jump":
@@ -1247,7 +1250,7 @@ func _spawn_player(peer_id: int, is_local: bool) -> void:
 	var formal_visual: CharacterVisual = null
 	var formal_offhand: Node3D = null
 	var visuals_value: Variant = character.get("visuals", {})
-	if visuals_value is Dictionary:
+	if not force_capsule_visuals and visuals_value is Dictionary:
 		var candidate_visual := CharacterVisual.new()
 		candidate_visual.name = "FormalCharacter"
 		visual_root.add_child(candidate_visual)
